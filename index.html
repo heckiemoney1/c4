@@ -92,6 +92,7 @@
     background: repeating-linear-gradient(to top, #24252b 0 3px, transparent 3px 5px); }
   .meter i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: repeating-linear-gradient(to top, transparent 0 0, transparent 3px, var(--bg) 3px 5px), linear-gradient(to top, #43d17a 0 65%, #f1d34b 65% 88%, #ff4d4d 88%); background-size: 100% 100%; }
   .mixer.slider .eqk { display: none; }
+  .mixer.slider .mcol[data-band=low] .band-low, .mixer.slider .mcol[data-band=mid] .band-mid, .mixer.slider .mcol[data-band=high] .band-high { display: flex; }
   .mixer.slider .kwrap .lab { display: block; }
   .eqtog { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); width: 40px; height: 40px; border-radius: 50%; background: #101114; border: 2px solid #4a4b55; font: 700 13px var(--display); letter-spacing: .04em; cursor: pointer; z-index: 2; }
   .eqtog.on { border-color: var(--sync); color: #fff; box-shadow: 0 0 0 2px rgba(47,140,255,.25); }
@@ -512,14 +513,14 @@
       let kd = 0, kWas = false; kb.addEventListener("pointerdown", (e) => { e.preventDefault(); resume(); kd = performance.now(); kWas = fxMode === "rev" ? this.revOut : this.lowKill; this.setK(!kWas); kb.setPointerCapture(e.pointerId); });
       const kUp = () => { if (!kd) return; if (performance.now() - kd > 350) this.setK(kWas); kd = 0; }; kb.addEventListener("pointerup", kUp); kb.addEventListener("pointercancel", kUp);
       // mixer column: filter and trim on top, then the EQ knobs (hidden in slider mode) beside the fader
-      const m = document.createElement("div"); m.className = "mcol"; m.style.setProperty("--hue", hue);
+      const m = document.createElement("div"); m.className = "mcol"; m.style.setProperty("--hue", hue); this.mcol = m; let fb = null; try { fb = localStorage.getItem("qd:band" + n); } catch (e) {} this.setFdrBand(fb || "low");
       m.innerHTML = `<div class="kcol"></div><div class="fh"></div><div class="meter"><i></i></div>`;
       $("#mcols").append(m); this.meterEl = $(".meter i", m);
       const kt = $(".kcol", m), ch = `deck ${n}`, blue = "#4aa3ff";
       makeKnob(kt, { cls: "rk", label: "Reverb", aria: "Reverb " + ch, def: 0, hue: "#b58cff", onChange: (v) => { this.revV = v; if (!this.revOut) { this.send.gain.setTargetAtTime(revSend(v), ctx.currentTime, 0.02); this.eSend.gain.setTargetAtTime(v * v * 0.5, ctx.currentTime, 0.02); } } });
       makeKnob(kt, { cls: "fk", label: "Filter", aria: "Filter " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { const x = (v - 0.5) * 2, tt = ctx.currentTime; this.lp.frequency.setTargetAtTime(x < -0.04 ? 22000 * Math.pow(160 / 22000, -x) : 22000, tt, 0.015); this.hp.frequency.setTargetAtTime(x > 0.04 ? 30 * Math.pow(9000 / 30, x) : 10, tt, 0.015); } });
       makeKnob(kt, { size: "small", cls: "eqk", label: "Gain", aria: "Gain " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { this.gainV = v; this.setTrim(); } });
-      for (const [lab, node] of [["High", this.hi], ["Mid", this.mid], ["Low", this.lo]]) makeKnob(kt, { cls: lab === "Low" ? "" : "eqk", label: lab, aria: lab + " " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { if (lab === "Low") { this.lowV = v; if (this.lowKill) return; } node.gain.setTargetAtTime(eqDb(v), ctx.currentTime, 0.01); } });
+      for (const [lab, node] of [["High", this.hi], ["Mid", this.mid], ["Low", this.lo]]) makeKnob(kt, { cls: "eqk band-" + lab.toLowerCase(), label: lab, aria: lab + " " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { if (lab === "Low") { this.lowV = v; if (this.lowKill) return; } node.gain.setTargetAtTime(eqDb(v), ctx.currentTime, 0.01); } });
       makeFader($(".fh", m), { dir: "v", def: 0.85, aria: "Volume " + ch, onChange: (v) => this.chan.gain.setTargetAtTime(taper(v), ctx.currentTime, 0.01) });
       // waveform column
       const w = document.createElement("div"); w.className = "wcol"; w.innerHTML = `<canvas aria-label="Deck ${n} waveform: drag to move through the track"></canvas><div class="nud"><button aria-label="Nudge deck ${n} faster">+</button><button aria-label="Nudge deck ${n} slower">−</button></div>`;
@@ -546,6 +547,8 @@
       const cue = $(".cue", c); cue.addEventListener("pointerdown", (e) => { resume(); this.cueDown(); e.preventDefault(); }); cue.addEventListener("pointerup", () => this.cueUp()); cue.addEventListener("pointercancel", () => this.cueUp());
       this.applyXf(); this.show();
     }
+    /* which EQ knob sits under Filter in faders mode (chosen per deck in its sheet) */
+    setFdrBand(b) { this.fdrBand = b; if (this.mcol) this.mcol.dataset.band = b; try { localStorage.setItem("qd:band" + this.n, b); } catch (e) {} }
     setK(on) { if (fxMode === "rev") this.setRevOut(on); else this.setKill(on); }
     setKill(on) { this.lowKill = on; this.lo.gain.setTargetAtTime(on ? -40 : eqDb(this.lowV), ctx.currentTime, 0.006); this.showKill(); }
     /* reverb out: the dry track cuts at once; the last beat keeps echoing in half-beat repeats through the room */
@@ -707,6 +710,8 @@
           <button class="btn sm ${d.keylock ? "on" : ""}" data-x="lock" ${on(shiftOK)}>Key lock</button><button class="btn sm ${d.autoKey ? "on" : ""}" data-x="match" ${on(shiftOK && d.key && L && L.key)}>Match${L ? " " + L.n : ""}</button></div>
         <div class="srow sub">${[d.transpose ? `shifted ${d.transpose > 0 ? "+" : ""}${d.transpose}` : "", fit].filter(Boolean).join(" · ") || "&nbsp;"}</div>
         ${shiftOK ? "" : `<p class="note">Key lock and key shifting aren't available in this browser.</p>`}</div>
+      <div class="sgroup"><span class="lab">Faders view knob</span>
+        <div class="srow">${["low", "mid", "high"].map((b) => `<button class="btn sm ${d.fdrBand === b ? "on" : ""}" data-x="band-${b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join("")}</div></div>
       <div class="sgroup"><span class="lab">Fix the analysis</span>
         <div class="srow"><button class="btn sm" data-x="half" ${on(d.bpm)}>½ BPM</button><button class="btn sm" data-x="dbl" ${on(d.bpm)}>×2 BPM</button><button class="btn sm" data-x="tap" ${on(d.buf)}>Tap${d.taps.length > 1 ? " " + d.taps.length : ""}</button>
           <select id="keySel" class="btn sm" aria-label="Track key" ${on(d.buf)}>${d.key ? "" : `<option value="">Key –</option>`}${Array.from({ length: 24 }, (_, i) => { const k = { pc: i % 12, minor: i >= 12 }; return `<option value="${i}" ${d.key && d.key.pc === k.pc && d.key.minor === k.minor ? "selected" : ""}>Key ${keyName(k)} · ${camName(k)}</option>`; }).join("")}</select></div>
@@ -726,6 +731,7 @@
       if ((x === "gl" || x === "gr") && d.bpm) { d.beat0 += x === "gl" ? -0.01 : 0.01; d.src0 = "user"; d.save(); }
       if (x === "down" && d.bpm) { d.beat0 = d.audiblePos; d.src0 = "user"; d.save(); }
       if (x === "lock") { d.keylock = !d.keylock; d.applyShift(); d.takeLead(); d.afterChange(); }
+      if (x.startsWith("band-")) d.setFdrBand(x.slice(5));
       if (x === "match") { if (d.autoKey) { d.autoKey = false; d.transpose = 0; d.applyShift(); } else d.matchKey(); }
       if (x === "kd" || x === "ku") { d.transpose = clamp(d.transpose + (x === "ku" ? 1 : -1), -6, 6); d.autoKey = false; d.applyShift(); d.takeLead(); d.afterChange(); }
       decks.forEach((q) => q.show()); openSheet(d); if (x === "tap") { const b2 = sheet.querySelector('[data-x="tap"]'); if (b2) b2.focus(); } };
