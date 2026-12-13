@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A free four-deck DJ app for the browser in a phone-first layout. Load tracks from your own folders into a library, mix with channel faders and a crossfader, switch the mixer between EQ knobs and sliders only, and use sync, beat loops, key lock and key matching. Similar to djay's four-deck mode.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   /* Layout: one phone-height screen. Decks run across in the order 3 1 2 4: tiles and loops on top, a switchable middle (mixer or waveforms), BPM / sync / cue / play below, the crossfader at the foot. */
   :root {
@@ -15,13 +15,12 @@
     --bg: #141519; --panel: #1c1d22; --panel2: #26272e; --line: #34353d;
     --fg: #ecebe6; --dim: #8f8e98; --knob: #2b2c33; --play: #3fd46a; --cue: #ffa52e; --sync: #2f8cff; --red: #ff3b3b;
     --d1: #36d1ff; --d2: #ff5ca8; --d3: #ffb43a; --d4: #9be85a;
-    --display: "Geist", system-ui, -apple-system, sans-serif;
-    --mono: "Geist", system-ui, -apple-system, sans-serif;   /* one family; numbers use tabular figures */
-    --tone1: #1e1f25; --tone2: #2a2b32; --tone3: #35363e;
+    --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.35 var(--display); font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; overflow: hidden; touch-action: none; -webkit-text-size-adjust: 100%;
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: none; -webkit-text-size-adjust: 100%;
     padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   button { font: inherit; color: inherit; }
   .app { height: 100%; max-width: 760px; margin: 0 auto; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 8px; padding-block: 8px; }
@@ -178,48 +177,6 @@
     .fader.h { height: 36px; } .curveb { width: 38px; height: 32px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-
-  /* ---------- finish: flat controls, one rounded shape, tone steps instead of outlines ---------- */
-  .lab, .kwrap .lab { font: 500 11px/1 var(--display); letter-spacing: 0; text-transform: none; color: var(--dim); }
-  .art { border: 0; background: var(--tone2); border-radius: 12px; }
-  .art.loaded { border: 0; background: var(--hue); color: #101012; } .art.loaded svg { fill: #101012; color: #101012; }
-  .keychip { font: 600 14px var(--display); letter-spacing: -.01em; }
-  .kmatch { border: 0; background: var(--tone2); color: var(--fg); font: 600 11px var(--display); letter-spacing: 0; height: 22px; padding: 0 9px; border-radius: 11px; }
-  .kmatch.on { background: #8ff0ae; color: #0b0d10; }
-  .tname { font: 600 13px/1.2 var(--display); letter-spacing: -.01em; }
-  .trem { font: 500 12px var(--display); color: var(--dim); }
-  .kill { border: 0; background: var(--tone1); border-radius: 999px; font: 600 14px var(--display); letter-spacing: 0; color: var(--fg); }
-  .kill.on { background: var(--hue); color: #101012; }
-  .kill:active, .pill:active, .curveb:active, .btn:active, .kmatch:active { transform: scale(.96); }
-  .kill, .pill, .curveb, .btn, .kmatch, .playb { transition: transform .08s ease-out, background-color .12s; }
-  .center { border-radius: 16px; background: var(--tone1); }
-  .center.split #mixer { border-top: 0; background: var(--tone1); box-shadow: none; }
-  .fader .thumb { background: #d8d7d1; border: 0; box-shadow: none; border-radius: 5px; }
-  .fader .thumb::after { background: #1a1b20; }
-  .fader.h .thumb { border-radius: 8px; }
-  .fader .track { background: #0b0c0f; }
-  .eqtog { border: 0; background: var(--tone3); box-shadow: none; } .eqtog.on { background: var(--sync); box-shadow: none; }
-  .nud button { background: var(--tone2); border-radius: 999px; font: 500 22px/1 var(--display); }
-  .bpmv .lab { display: block; margin-bottom: 3px; }
-  .bpmv b { font: 600 21px/1.05 var(--display); letter-spacing: -.02em; }
-  .pill { border: 0; background: var(--tone2); border-radius: 999px; font: 600 15px var(--display); letter-spacing: 0; color: var(--fg); }
-  .pill.sync.on { background: var(--sync); color: #fff; }
-  .pill.cue.set { color: var(--cue); }
-  .playb { border: 0; background: var(--tone2); }
-  .playb.on { background: var(--play); } .playb.on svg { fill: #0d1a10; }
-  .curveb { border-radius: 999px; background: var(--tone2); color: var(--fg); font: 600 12px var(--display); letter-spacing: 0; width: auto; min-width: 44px; padding: 0 12px; }
-  #modeb, #fxb { background: var(--tone3); color: var(--fg); } #fxb.rev { background: #b58cff; color: #140d20; }
-  .sheet { border-top: 0; border-radius: 20px 20px 0 0; }
-  .shead h2 { font: 650 20px var(--display); letter-spacing: -.02em; }
-  .btn { font: 600 14px/1 var(--display); letter-spacing: 0; text-transform: none; border: 0; background: var(--tone2); border-radius: 999px; padding: 11px 15px; }
-  .btn.on { background: var(--sync); color: #fff; }
-  .stepper { border: 0; border-radius: 999px; background: var(--tone2); }
-  .stepper button { background: var(--tone3); font: 500 22px/1 var(--display); }
-  .stepper input, .stepper output { font: 600 22px var(--display); border-inline: 0; background: transparent; }
-  .srow input[type=number], .srow input[type=search] { font: 500 16px var(--display); border: 0; background: var(--tone2); border-radius: 999px; padding: 10px 14px; }
-  .track { border-bottom: 0; padding: 10px 4px; } .track:nth-child(even) { background: rgba(255,255,255,.025); border-radius: 10px; }
-  .track .nm small { font: 500 12px var(--display); }
-  .track .to button { border-radius: 999px; font: 600 14px var(--display); width: 34px; height: 34px; }
 </style>
 
 <div class="app">
@@ -230,7 +187,7 @@
   </section>
   <section class="cols kills" id="kills" aria-label="Low cut or reverb out"></section>
   <section class="cols" id="ctrls" aria-label="Transport"></section>
-  <div class="xrow"><button class="curveb" id="modeb" aria-label="Mixer view: EQ, faders, or waveforms">EQ</button><button class="curveb" id="curveb" aria-label="Crossfader curve">Smooth</button><div id="xf"></div><button class="curveb" id="fxb" aria-label="Knob: filter or reverb">Filter</button></div>
+  <div class="xrow"><button class="curveb" id="modeb" aria-label="Mixer view: EQ, faders, or waveforms">EQ</button><button class="curveb" id="curveb" aria-label="Crossfader curve">SMTH</button><div id="xf"></div><button class="curveb" id="fxb" aria-label="Knob: filter or reverb">FLT</button></div>
 </div>
 
 <div class="scrim" id="sheetScrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
@@ -543,14 +500,14 @@
     buildUI() {
       const hue = this.hue, n = this.n;
       const t = document.createElement("div"); t.className = "tile"; t.style.setProperty("--hue", hue);
-      t.innerHTML = `<div class="trow"><button class="art" aria-label="Load a track on deck ${n}">${NOTE_SVG}</button><div class="kcol"><button class="keychip" aria-label="Deck ${n} key and tempo"></button><button class="kmatch" hidden aria-label="Match deck ${n}'s key to the deck it follows">Match</button></div></div><div class="tname empty">Tap to load</div><div class="trem"></div><canvas class="ov" aria-label="Deck ${n} overview, tap to jump"></canvas>`;
+      t.innerHTML = `<div class="trow"><button class="art" aria-label="Load a track on deck ${n}">${NOTE_SVG}</button><div class="kcol"><button class="keychip" aria-label="Deck ${n} key and tempo"></button><button class="kmatch" hidden aria-label="Match deck ${n}'s key to the deck it follows">MATCH</button></div></div><div class="tname empty">Tap to load</div><div class="trem"></div><canvas class="ov" aria-label="Deck ${n} overview, tap to jump"></canvas>`;
       $("#tiles").append(t); this.tile = t; this.ovc = $(".ov", t);
       $(".art", t).onclick = () => openLibrary(this); $(".keychip", t).onclick = () => openSheet(this);
       $(".kmatch", t).onpointerdown = (e) => { e.preventDefault(); resume(); if (this.autoKey) { this.autoKey = false; this.transpose = 0; this.applyShift(); } else this.matchKey(); this.afterChange(); };
       this.ovc.addEventListener("pointerdown", (e) => { if (!this.buf) return; const r = this.ovc.getBoundingClientRect(); resume(); this.seek(this.snapSeek(clamp((e.clientX - r.left) / r.width, 0, 1) * this.dur)); });
       // low cut: tap toggles, hold cuts only while held
       const kb = document.createElement("button"); kb.className = "kill"; kb.style.setProperty("--hue", hue); kb.setAttribute("aria-label", `Cut deck ${n}'s low end`); kb.setAttribute("aria-pressed", "false");
-      kb.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12c3 0 4-7 7-7h7"/><path d="M3 3l10 10"/></svg><span>Low</span>`;
+      kb.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12c3 0 4-7 7-7h7"/><path d="M3 3l10 10"/></svg><span>LOW</span>`;
       $("#kills").append(kb); this.killEl = kb;
       let kd = 0, kWas = false; kb.addEventListener("pointerdown", (e) => { e.preventDefault(); resume(); kd = performance.now(); kWas = fxMode === "rev" ? this.revOut : this.lowKill; this.setK(!kWas); kb.setPointerCapture(e.pointerId); });
       const kUp = () => { if (!kd) return; if (performance.now() - kd > 350) this.setK(kWas); kd = 0; }; kb.addEventListener("pointerup", kUp); kb.addEventListener("pointercancel", kUp);
@@ -579,7 +536,7 @@
       this.wc.addEventListener("pointerup", endDrag); this.wc.addEventListener("pointercancel", endDrag);
       // transport
       const c = document.createElement("div"); c.className = "ctrl"; c.style.setProperty("--hue", hue);
-      c.innerHTML = `<button class="bpmv" aria-label="Deck ${n} tempo: tap to type a BPM"><span class="lab">BPM</span><b>– –</b></button><button class="pill sync">Sync</button><button class="pill cue">Cue</button><button class="playb" aria-label="Play or pause deck ${n}"><svg class="pl" viewBox="0 0 24 24" fill="#fff"><path d="M6 3.5v17l15-8.5z"/></svg><svg class="pa" viewBox="0 0 24 24" fill="#fff"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg></button>`;
+      c.innerHTML = `<button class="bpmv" aria-label="Deck ${n} tempo: tap to type a BPM"><span class="lab">BPM</span><b>– –</b></button><button class="pill sync">SYNC</button><button class="pill cue">CUE</button><button class="playb" aria-label="Play or pause deck ${n}"><svg class="pl" viewBox="0 0 24 24" fill="#fff"><path d="M6 3.5v17l15-8.5z"/></svg><svg class="pa" viewBox="0 0 24 24" fill="#fff"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg></button>`;
       $("#ctrls").append(c); this.ctrl = c;
       $(".bpmv", c).onclick = () => openSheet(this, true);
       const press = (el, fn) => el.addEventListener("pointerdown", (e) => { e.preventDefault(); resume(); fn(); });
@@ -599,7 +556,7 @@
       else { this.dry.gain.setTargetAtTime(1, t, 0.006); this.send.gain.setTargetAtTime(revSend(this.revV), t, 0.02); this.eSend.gain.setTargetAtTime(this.revV * this.revV * 0.5, t, 0.02); this.eFb.gain.setTargetAtTime(0.5, t, 0.3); }
       this.showKill(); }
     showKill() { if (!this.killEl) return; const rev = fxMode === "rev", on = rev ? this.revOut : this.lowKill; this.killEl.classList.toggle("on", on); this.killEl.setAttribute("aria-pressed", on);
-      this.killEl.querySelector("span").textContent = rev ? "Rev out" : "Low"; this.killEl.setAttribute("aria-label", rev ? `Reverb out on deck ${this.n}` : `Cut deck ${this.n}'s low end`); }
+      this.killEl.querySelector("span").textContent = rev ? "REV OUT" : "LOW"; this.killEl.setAttribute("aria-label", rev ? `Reverb out on deck ${this.n}` : `Cut deck ${this.n}'s low end`); }
     applyXf() { const [ga, gb] = xfGains(); this.xf.gain.setTargetAtTime(this.side === "L" ? ga : gb, ctx.currentTime, 0.008); }
     /* --- loading --- */
     loadFile(f) { resume(); $(".tname", this.tile).textContent = "Loading…"; $(".tname", this.tile).classList.remove("empty");
@@ -723,14 +680,14 @@
   const MODES = ["eq", "fdr", "wave"], pref = (k, v) => { try { if (v === undefined) return localStorage.getItem("qd:" + k); localStorage.setItem("qd:" + k, v); } catch (e) { return null; } };
   let mode = MODES.includes(pref("mode")) ? pref("mode") : "fdr";
   function layoutViews() { const mx = $("#mixer"); mx.classList.toggle("slider", mode === "fdr"); mx.hidden = mode === "wave"; $("#waves").hidden = mode === "eq"; $(".center").classList.toggle("split", mode === "fdr");
-    $("#modeb").textContent = { eq: "EQ", fdr: "Faders", wave: "Waves" }[mode]; }
+    $("#modeb").textContent = { eq: "EQ", fdr: "FDR", wave: "WAVE" }[mode]; }
   $("#modeb").addEventListener("pointerdown", (e) => { e.preventDefault(); mode = MODES[(MODES.indexOf(mode) + 1) % 3]; pref("mode", mode); layoutViews(); });
-  $("#fxb").addEventListener("pointerdown", (e) => { e.preventDefault(); fxMode = fxMode === "rev" ? "flt" : "rev"; $("#mixer").classList.toggle("rev", fxMode === "rev"); $("#fxb").classList.toggle("rev", fxMode === "rev"); $("#fxb").textContent = fxMode === "rev" ? "Reverb" : "Filter"; decks.forEach((d) => d.showKill()); });
+  $("#fxb").addEventListener("pointerdown", (e) => { e.preventDefault(); fxMode = fxMode === "rev" ? "flt" : "rev"; $("#mixer").classList.toggle("rev", fxMode === "rev"); $("#fxb").classList.toggle("rev", fxMode === "rev"); $("#fxb").textContent = fxMode === "rev" ? "REV" : "FLT"; decks.forEach((d) => d.showKill()); });
   layoutViews();
 
   /* ---------- crossfader and master ---------- */
   makeFader($("#xf"), { dir: "h", def: 0.5, aria: "Crossfader", onChange: (v) => { xfPos = v; decks.forEach((d) => d.applyXf()); } });
-  $("#curveb").onpointerdown = () => { xfCurve = xfCurve === "smooth" ? "sharp" : "smooth"; $("#curveb").textContent = xfCurve === "smooth" ? "Smooth" : "Cut"; decks.forEach((d) => d.applyXf()); };
+  $("#curveb").onpointerdown = () => { xfCurve = xfCurve === "smooth" ? "sharp" : "smooth"; $("#curveb").textContent = xfCurve === "smooth" ? "SMTH" : "CUT"; decks.forEach((d) => d.applyXf()); };
 
   /* ---------- the deck sheet: type a BPM, fix the reading, key lock, key match ---------- */
   const sheetScrim = $("#sheetScrim"), sheet = $("#sheet");
@@ -835,7 +792,7 @@
     g.fillStyle = col; g.globalAlpha = 0.85;
     for (let y = 0; y < h; y += 2) { const t = pos + (y - ph) / pps; if (t < 0 || t >= d.dur) continue; const a = d.wpk[Math.floor(t * 100)] || 0, half = Math.max(1, a * w * 0.42); g.fillRect(w / 2 - half, y, half * 2, 2); }
     g.globalAlpha = 1;
-    if (d.bpm) { const bl = 60 / d.bpm, t0 = pos - ph / pps, k0 = Math.ceil((t0 - d.beat0) / bl), k1 = Math.floor((pos + (h - ph) / pps - d.beat0) / bl); g.font = `500 ${Math.round(12 * dpr)}px Geist, system-ui, sans-serif`;
+    if (d.bpm) { const bl = 60 / d.bpm, t0 = pos - ph / pps, k0 = Math.ceil((t0 - d.beat0) / bl), k1 = Math.floor((pos + (h - ph) / pps - d.beat0) / bl); g.font = `${Math.round(12 * dpr)}px IBM Plex Mono, monospace`;
       for (let k = k0; k <= k1; k++) { const y = Math.round(ph + (d.beat0 + k * bl - pos) * pps), bar = k % 4 === 0; g.fillStyle = bar ? "#e8c53a" : "rgba(255,255,255,.22)"; g.fillRect(0, y, w, lw); if (bar && k >= 0) { g.fillStyle = "#b9b8c0"; g.fillText(String(k / 4 + 1), 4 * dpr, y + 14 * dpr); } } }
     if (d.looping) { const y0 = ph + (d.ls - pos) * pps, y1 = ph + (d.le - pos) * pps; g.fillStyle = "rgba(63,212,106,.12)"; g.fillRect(0, y0, w, y1 - y0); }
     { const cy = Math.round(ph + (d.cuePt - pos) * pps); if (cy > -10 && cy < h + 10) { g.fillStyle = "#ffa52e"; g.fillRect(0, cy - lw, w, lw * 2); const s = 9 * dpr; g.beginPath(); g.moveTo(w, cy - s); g.lineTo(w - s * 1.2, cy); g.lineTo(w, cy + s); g.fill(); } }   // cue point
