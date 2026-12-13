@@ -2,7 +2,7 @@
 <title>C4</title>
 <link rel="icon" type="image/png" href="favicon.png?v=3">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3"><link rel="manifest" href="manifest.json?v=3">
-<meta name="apple-mobile-web-app-title" content="C4"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="C4"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 </head><body>
 <meta name="claude:search" content="A free four-deck DJ app for the browser in a phone-first layout. Load tracks from your own folders into a library, mix with channel faders and a crossfader, switch the mixer between EQ knobs and sliders only, and use sync, beat loops, key lock and key matching. Similar to djay's four-deck mode.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -46,7 +46,7 @@
 
   /* low-cut row: one button per deck kills its bass (tap to toggle, hold for a momentary cut) */
   .kills { gap: 6px; }
-  .kill { height: 34px; border-radius: 8px; background: #18191d; border: 2px solid #3d3e46; font: 700 13px var(--display); letter-spacing: .08em; color: var(--dim); cursor: pointer; touch-action: none; display: flex; align-items: center; justify-content: center; gap: 5px; }
+  .kill { height: 28px; border-radius: 8px; background: #18191d; border: 2px solid #3d3e46; font: 700 13px var(--display); letter-spacing: .08em; color: var(--dim); cursor: pointer; touch-action: none; display: flex; align-items: center; justify-content: center; gap: 5px; }
   .kill svg { width: 16px; height: 16px; }
   .kill.on { background: var(--hue); border-color: var(--hue); color: #101012; }
   .kill:disabled { opacity: .35; }
@@ -114,16 +114,16 @@
   .tabs [data-v="mixer"]:not(.on) i { background: #3a3b43; color: var(--dim); }
 
   /* bottom deck controls */
-  .ctrl { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; }
+  .ctrl { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
   .bpmv { background: transparent; border: 0; cursor: pointer; text-align: left; padding: 0; width: 100%; max-width: 92px; }
-  .bpmv b { display: block; font: 500 20px/1.1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .pill { width: 100%; max-width: 92px; height: 36px; border-radius: 8px; background: #18191d; border: 2px solid #3d3e46; font: 700 15px var(--display); letter-spacing: .08em; cursor: pointer; touch-action: none; }
+  .bpmv b { display: block; font: 500 17px/1.05 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pill { width: 100%; max-width: 92px; height: 30px; border-radius: 8px; background: #18191d; border: 2px solid #3d3e46; font: 700 15px var(--display); letter-spacing: .08em; cursor: pointer; touch-action: none; }
   .pill.sync.on { background: var(--sync); border-color: var(--sync); color: #fff; }
-  .pill.cue { height: 30px; }
+  .pill.cue { height: 27px; }
   .pill.cue.set { color: var(--cue); }
-  .playb { width: 58px; height: 58px; border-radius: 50%; background: #1d1e23; border: 3px solid #3d3e46; display: grid; place-items: center; cursor: pointer; touch-action: none; }
+  .playb { width: 50px; height: 50px; border-radius: 50%; background: #1d1e23; border: 3px solid #3d3e46; display: grid; place-items: center; cursor: pointer; touch-action: none; }
   .playb.on { border-color: var(--play); }
-  .playb svg { width: 22px; height: 22px; margin-left: 3px; }
+  .playb svg { width: 20px; height: 20px; margin-left: 3px; }
   .playb.on svg.pl { display: none; } .playb:not(.on) svg.pa { display: none; } .playb.on svg { margin-left: 0; }
 
   /* crossfader */
