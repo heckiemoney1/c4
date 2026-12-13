@@ -32,6 +32,9 @@
   .art svg { width: 22px; height: 22px; }
   .keychip { font: 600 13px var(--display); letter-spacing: .04em; background: transparent; border: 0; color: var(--fg); padding: 4px 2px; cursor: pointer; white-space: nowrap; }
   .keychip.ok { color: #8ff0ae; } .keychip.no { color: #ffb38a; }
+  .kcol { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
+  .kmatch { font: 700 9px var(--display); letter-spacing: .05em; height: 18px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); background: transparent; color: var(--dim); cursor: pointer; flex: none; touch-action: manipulation; }
+  .kmatch.on { background: #8ff0ae; border-color: #8ff0ae; color: #0b0d10; } .kmatch:disabled { opacity: .3; } .kmatch[hidden] { display: none; }
   .tname { font: 600 13px/1.15 var(--display); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
   .tname.empty { color: var(--dim); }
   .trem { font: 500 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
@@ -487,9 +490,10 @@
     buildUI() {
       const hue = this.hue, n = this.n;
       const t = document.createElement("div"); t.className = "tile"; t.style.setProperty("--hue", hue);
-      t.innerHTML = `<div class="trow"><button class="art" aria-label="Load a track on deck ${n}">${NOTE_SVG}</button><button class="keychip" aria-label="Deck ${n} key and tempo"></button></div><div class="tname empty">Tap to load</div><div class="trem"></div><canvas class="ov" aria-label="Deck ${n} overview, tap to jump"></canvas>`;
+      t.innerHTML = `<div class="trow"><button class="art" aria-label="Load a track on deck ${n}">${NOTE_SVG}</button><div class="kcol"><button class="keychip" aria-label="Deck ${n} key and tempo"></button><button class="kmatch" hidden aria-label="Match deck ${n}'s key to the deck it follows">MATCH</button></div></div><div class="tname empty">Tap to load</div><div class="trem"></div><canvas class="ov" aria-label="Deck ${n} overview, tap to jump"></canvas>`;
       $("#tiles").append(t); this.tile = t; this.ovc = $(".ov", t);
       $(".art", t).onclick = () => openLibrary(this); $(".keychip", t).onclick = () => openSheet(this);
+      $(".kmatch", t).onpointerdown = (e) => { e.preventDefault(); resume(); if (this.autoKey) { this.autoKey = false; this.transpose = 0; this.applyShift(); } else this.matchKey(); this.afterChange(); };
       this.ovc.addEventListener("pointerdown", (e) => { if (!this.buf) return; const r = this.ovc.getBoundingClientRect(); resume(); this.seek(clamp((e.clientX - r.left) / r.width, 0, 1) * this.dur); });
       // low cut: tap toggles, hold cuts only while held
       const kb = document.createElement("button"); kb.className = "kill"; kb.style.setProperty("--hue", hue); kb.setAttribute("aria-label", `Cut deck ${n}'s low end`); kb.setAttribute("aria-pressed", "false");
@@ -644,6 +648,7 @@
       const nm = $(".tname", t); if (this.buf) { nm.textContent = this.name; nm.classList.remove("empty"); } else { nm.textContent = "Tap to load"; nm.classList.add("empty"); }
       const kc = $(".keychip", t), ek = this.effKey; kc.textContent = this.buf ? (ek ? keyName(ek) : "–") + " ▾" : "";
       const L = this.leader(), cp = ek && L && L.playing && this.playing ? compatible(ek, L.effKey) : null; kc.classList.toggle("ok", cp === true); kc.classList.toggle("no", cp === false);
+      const km = $(".kmatch", t); km.hidden = !this.buf; km.classList.toggle("on", this.autoKey); km.setAttribute("aria-pressed", this.autoKey); km.disabled = !this.autoKey && !(shiftOK && this.key && L && L.key);
       if (this.killEl) this.killEl.disabled = !this.buf;
       if (this.ctrl) { $(".bpmv b", this.ctrl).textContent = this.bpm ? this.effBpm.toFixed(1) : this.buf ? "…" : "– –"; $(".sync", this.ctrl).classList.toggle("on", this.synced); $(".playb", this.ctrl).classList.toggle("on", this.playing); $(".cue", this.ctrl).classList.toggle("set", !!this.buf); }
     }
