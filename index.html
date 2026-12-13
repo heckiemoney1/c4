@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"></head><body>
 <title>Quad Deck</title>
 <meta name="claude:search" content="A free four-deck DJ app for the browser in a phone-first layout. Load tracks from your own folders into a library, mix with channel faders and a crossfader, switch the mixer between EQ knobs and sliders only, and use sync, beat loops, key lock and key matching. Similar to djay's four-deck mode.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -16,7 +16,7 @@
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: none;
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: none; -webkit-text-size-adjust: 100%;
     padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
   button { font: inherit; color: inherit; }
   .app { height: 100%; max-width: 760px; margin: 0 auto; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 8px; padding-block: 8px; }
@@ -195,6 +195,11 @@
 </div></div>
 
 <script>
+  /* no pinch or double-tap zoom: iOS ignores user-scalable=no in Safari, so its gesture events are blocked too */
+  (() => { const v = "width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"; let m = document.querySelector('meta[name="viewport"]'); if (!m) { m = document.createElement("meta"); m.name = "viewport"; document.head.appendChild(m); } m.content = v;
+    const stop = (e) => e.preventDefault(); for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, stop, { passive: false });
+    document.addEventListener("touchmove", (e) => { if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+    let lastEnd = 0; document.addEventListener("touchend", (e) => { const now = Date.now(); if (now - lastEnd < 300 && !e.target.closest("input,textarea,select")) e.preventDefault(); lastEnd = now; }, { passive: false }); })();
 (() => {
   "use strict";
   const $ = (s, r = document) => r.querySelector(s);
