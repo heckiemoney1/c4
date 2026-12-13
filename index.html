@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"></head><body>
-<title>Quad Deck</title>
+<title>C4</title>
 <meta name="claude:search" content="A free four-deck DJ app for the browser in a phone-first layout. Load tracks from your own folders into a library, mix with channel faders and a crossfader, switch the mixer between EQ knobs and sliders only, and use sync, beat loops, key lock and key matching. Similar to djay's four-deck mode.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -499,7 +499,7 @@
       $("#tiles").append(t); this.tile = t; this.ovc = $(".ov", t);
       $(".art", t).onclick = () => openLibrary(this); $(".keychip", t).onclick = () => openSheet(this);
       $(".kmatch", t).onpointerdown = (e) => { e.preventDefault(); resume(); if (this.autoKey) { this.autoKey = false; this.transpose = 0; this.applyShift(); } else this.matchKey(); this.afterChange(); };
-      this.ovc.addEventListener("pointerdown", (e) => { if (!this.buf) return; const r = this.ovc.getBoundingClientRect(); resume(); this.seek(clamp((e.clientX - r.left) / r.width, 0, 1) * this.dur); });
+      this.ovc.addEventListener("pointerdown", (e) => { if (!this.buf) return; const r = this.ovc.getBoundingClientRect(); resume(); this.seek(this.snapSeek(clamp((e.clientX - r.left) / r.width, 0, 1) * this.dur)); });
       // low cut: tap toggles, hold cuts only while held
       const kb = document.createElement("button"); kb.className = "kill"; kb.style.setProperty("--hue", hue); kb.setAttribute("aria-label", `Cut deck ${n}'s low end`); kb.setAttribute("aria-pressed", "false");
       kb.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12c3 0 4-7 7-7h7"/><path d="M3 3l10 10"/></svg><span>LOW</span>`;
@@ -523,8 +523,8 @@
       for (const [el, s] of [[np, 0.04], [nm, -0.04]]) { el.addEventListener("pointerdown", (e) => { resume(); this.setBend(s); el.setPointerCapture(e.pointerId); e.preventDefault(); }); const up = () => this.setBend(0); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); }
       // touch the waveform to hold it, drag to the bar you want, let go to carry on; with sync on it lands on the leader's beat
       let dy = null, moved = 0, was = false;
-      this.wc.addEventListener("pointerdown", (e) => { if (!this.buf) return; resume(); dy = e.clientY; moved = 0; was = this.playing; this.held = true; if (was) this.pause(); this.wc.setPointerCapture(e.pointerId); e.preventDefault(); });
-      this.wc.addEventListener("pointermove", (e) => { if (dy === null) return; const pps = this.wc.clientHeight / 8 / this.rate, d = e.clientY - dy; dy = e.clientY; moved += Math.abs(d); this._pos = clamp(this._pos - d / pps, 0, this.dur); });
+      this.wc.addEventListener("pointerdown", (e) => { if (!this.buf) return; resume(); this._scr = null; dy = e.clientY; moved = 0; was = this.playing; this.held = true; if (was) this.pause(); this.wc.setPointerCapture(e.pointerId); e.preventDefault(); });
+      this.wc.addEventListener("pointermove", (e) => { if (dy === null) return; const pps = this.wc.clientHeight / 8 / this.rate, d = e.clientY - dy; dy = e.clientY; moved += Math.abs(d); const np = clamp(this._pos - d / pps, 0, this.dur); this.scrub(np); this._pos = np; });
       const endDrag = () => { if (dy === null) return; dy = null; this.held = false;
         if (this.bpm && moved > 4 && !this.synced) { const bl = 60 / this.bpm; this._pos = Math.max(0, this.beat0 + Math.round((this._pos - this.beat0) / bl) * bl); }   // land on a beat
         if (was) this.play(); else if (this.synced) { const L = this.leader(); if (L && L.playing) this.alignPhase(L, 0, true); } };
@@ -597,6 +597,16 @@
       s.start(when, this._pos); this.p0 = this._pos; this.t0 = when; this.playing = true;
       s.onended = () => { if (this.src === s) { this.playing = false; this.src = null; this._pos = 0; this.show(); } }; decks.forEach((d) => d.show()); }
     pause() { if (!this.playing) return; this._pos = this.pos; const s = this.src; this.src = null; this.playing = false; if (s) { s.onended = null; try { s.stop(); } catch (e) {} } decks.forEach((d) => d.show()); }
+    /* a jump while playing lands at the same spot in the bar it left, so the beat (and any sync) carries straight on */
+    snapSeek(t) { if (!this.bpm || !this.playing) return t; const bar = 4 * 60 / this.bpm, ph = (((this.pos - this.beat0) % bar) + bar) % bar;
+      let n = Math.round((t - this.beat0 - ph) / bar), np = this.beat0 + ph + n * bar; if (np < 0) np += bar; if (np > this.dur) np -= bar; return clamp(np, 0, this.dur); }
+    /* jog: while you drag, short grains of audio follow your finger (forwards or backwards), so it feels like moving a record */
+    scrub(np) { const now = ctx.currentTime, last = this._scr || (this._scr = { t: now, p: np, at: 0 }); const dt = Math.max(0.008, now - last.t), v = (np - last.p) / dt;
+      if (now - last.at >= 0.028 && Math.abs(np - last.p) > 0.002) { const rate = clamp(Math.abs(v), 0.35, 3), len = 0.07, g = ctx.createGain(), s = ctx.createBufferSource();
+        s.buffer = this.buf; s.playbackRate.value = rate; s.connect(g); g.connect(this.trim);
+        g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.9, now + 0.008); g.gain.setValueAtTime(0.9, now + len - 0.02); g.gain.linearRampToValueAtTime(0, now + len);
+        s.start(now, clamp(v < 0 ? np - len * rate : np, 0, this.dur - 0.01), len * rate); s.stop(now + len + 0.01); last.at = now; last.t = now; last.p = np; }
+      if (now - last.t > 0.15) { last.t = now; last.p = np; } }
     seek(t) { const was = this.playing; if (was) this.pause(); this._pos = clamp(t, 0, this.dur); if (was) this.play(); }
     cueDown() { if (!this.buf) return; if (this.playing) { this.pause(); this._pos = this.cuePt; } else if (Math.abs(this._pos - this.cuePt) > 0.03) this.cuePt = this._pos; else { this.preview = true; this.play(); } this.show(); }
     cueUp() { if (this.preview) { this.preview = false; this.pause(); this._pos = this.cuePt; } }
