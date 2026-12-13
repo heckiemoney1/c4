@@ -1,0 +1,797 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<title>Quad Deck</title>
+<meta name="claude:search" content="A free four-deck DJ app for the browser in a phone-first layout. Load tracks from your own folders into a library, mix with channel faders and a crossfader, switch the mixer between EQ knobs and sliders only, and use sync, beat loops, key lock and key matching. Similar to djay's four-deck mode.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Layout: one phone-height screen. Decks run across in the order 3 1 2 4: tiles and loops on top, a switchable middle (mixer or waveforms), BPM / sync / cue / play below, the crossfader at the foot. */
+  :root {
+    color-scheme: dark;
+    --bg: #141519; --panel: #1c1d22; --panel2: #26272e; --line: #34353d;
+    --fg: #ecebe6; --dim: #8f8e98; --knob: #2b2c33; --play: #3fd46a; --cue: #ffa52e; --sync: #2f8cff; --red: #ff3b3b;
+    --d1: #36d1ff; --d2: #ff5ca8; --d3: #ffb43a; --d4: #9be85a;
+    --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: none;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  button { font: inherit; color: inherit; }
+  .app { height: 100%; max-width: 760px; margin: 0 auto; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 8px; padding-block: 8px; }
+  .cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .lab { font: 600 11px/1 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+  :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+  /* deck tiles */
+  .tile { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .trow { display: flex; align-items: center; gap: 4px; }
+  .art { width: 44px; height: 44px; border-radius: 9px; border: 2px dashed #4a4b55; background: var(--panel2); display: grid; place-items: center; cursor: pointer; flex: none; padding: 0; }
+  .art.loaded { border: 2px solid var(--hue); background: #2a2b33; }
+  .art svg { width: 22px; height: 22px; }
+  .keychip { font: 600 13px var(--display); letter-spacing: .04em; background: transparent; border: 0; color: var(--fg); padding: 4px 2px; cursor: pointer; white-space: nowrap; }
+  .keychip.ok { color: #8ff0ae; } .keychip.no { color: #ffb38a; }
+  .tname { font: 600 13px/1.15 var(--display); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+  .tname.empty { color: var(--dim); }
+  .trem { font: 500 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg); }
+  .ov { width: 100%; height: 18px; display: block; cursor: pointer; touch-action: none; }
+
+  /* low-cut row: one button per deck kills its bass (tap to toggle, hold for a momentary cut) */
+  .kills { gap: 6px; }
+  .kill { height: 34px; border-radius: 8px; background: #18191d; border: 2px solid #3d3e46; font: 700 13px var(--display); letter-spacing: .08em; color: var(--dim); cursor: pointer; touch-action: none; display: flex; align-items: center; justify-content: center; gap: 5px; }
+  .kill svg { width: 16px; height: 16px; }
+  .kill.on { background: var(--hue); border-color: var(--hue); color: #101012; }
+  .kill:disabled { opacity: .35; }
+
+  /* middle */
+  .center { position: relative; min-height: 0; background: var(--panel); border-radius: 10px; overflow: hidden; container-type: size; }
+  .view { position: absolute; inset: 0; }
+    /* each channel: a column of knobs beside a fader that fills the panel's height; knobs shrink to fit short screens */
+  .mixer { padding: 8px 4px; overflow: hidden; --k: clamp(20px, calc((100cqh - 16px) / 5 - 13px), 40px); }
+  .mixer.slider { --k: 34px; }
+  /* faders mode: waveforms on top, a short strip of Filter, Low and fader underneath */
+  .center.split #mixer { top: auto; height: 124px; border-top: 1px solid var(--line); }
+  .center.split #waves { bottom: 124px; padding-top: 6px; }
+  .center.split .nud { display: none; }
+  #mcols { height: 100%; }
+  .mcol { display: grid; grid-template-columns: auto auto auto; justify-content: center; gap: 3px; min-width: 0; height: 100%; }
+  .kcol { display: flex; flex-direction: column; justify-content: space-between; align-items: center; min-height: 0; }
+  .mixer.slider .kcol { justify-content: flex-start; gap: 6px; }
+  .fwrap { display: contents; }
+  .kwrap { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .knob { touch-action: none; cursor: ns-resize; border-radius: 50%; display: block; }
+  .knob.big, .knob.small { width: var(--k, 40px); height: var(--k, 40px); }
+  #masterK .knob { width: 30px; height: 30px; }
+  .kwrap .lab { font-size: 9.5px; letter-spacing: .08em; }
+  @container (max-height: 230px) { .mixer .kwrap .lab { display: none; } .mixer { --k: clamp(18px, calc((100cqh - 16px) / 5 - 4px), 40px); } }
+  .knob svg { width: 100%; height: 100%; display: block; overflow: visible; }
+    .fader { position: relative; touch-action: none; cursor: pointer; }
+  .fader.v { width: 28px; height: 100%; }
+  .fader.h { width: 100%; height: 44px; }
+  .fader .track { position: absolute; background: #0d0e10; border-radius: 3px; }
+  .fader.v .track { left: 50%; top: 6px; bottom: 6px; width: 5px; transform: translateX(-50%); }
+  .fader.h .track { top: 50%; left: 6px; right: 6px; height: 8px; transform: translateY(-50%); border-radius: 4px; }
+  .fader .ticks { position: absolute; inset: 0; pointer-events: none; opacity: .6; }
+  .fader.v .ticks { background: repeating-linear-gradient(to bottom, transparent 0 15%, var(--line) 15% calc(15% + 2px)); -webkit-mask: linear-gradient(to right, #000 0 25%, transparent 25% 75%, #000 75%); mask: linear-gradient(to right, #000 0 25%, transparent 25% 75%, #000 75%); }
+  .fader.h .ticks { background: repeating-linear-gradient(to right, transparent 0 calc(25% - 2px), #4a4b55 calc(25% - 2px) 25%); -webkit-mask: linear-gradient(to bottom, #000 0 20%, transparent 20% 80%, #000 80%); mask: linear-gradient(to bottom, #000 0 20%, transparent 20% 80%, #000 80%); }
+  .fader .thumb { position: absolute; background: linear-gradient(#5a5b66, #34353e); border: 1px solid #000; border-radius: 6px; box-shadow: 0 2px 5px rgba(0,0,0,.5); }
+  .fader.v .thumb { left: -6px; right: -6px; height: 20px; margin-top: -10px; }
+  .fader.h .thumb { top: 0; bottom: 0; width: 24px; margin-left: -12px; border-radius: 8px; }
+  .fader .thumb::after { content: ""; position: absolute; background: #f2f2ee; border-radius: 1px; }
+  .fader.v .thumb::after { left: 18%; right: 18%; top: 50%; height: 2px; transform: translateY(-50%); }
+  .fader.h .thumb::after { top: 16%; bottom: 16%; left: 50%; width: 3px; transform: translateX(-50%); }
+  .meter { width: 6px; border-radius: 2px; position: relative; overflow: hidden;
+    background: repeating-linear-gradient(to top, #24252b 0 3px, transparent 3px 5px); }
+  .meter i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: repeating-linear-gradient(to top, transparent 0 0, transparent 3px, var(--bg) 3px 5px), linear-gradient(to top, #43d17a 0 65%, #f1d34b 65% 88%, #ff4d4d 88%); background-size: 100% 100%; }
+  .mixer.slider .eqk { display: none; }
+  .mixer.slider .kwrap .lab { display: block; }
+  .eqtog { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); width: 40px; height: 40px; border-radius: 50%; background: #101114; border: 2px solid #4a4b55; font: 700 13px var(--display); letter-spacing: .04em; cursor: pointer; z-index: 2; }
+  .eqtog.on { border-color: var(--sync); color: #fff; box-shadow: 0 0 0 2px rgba(47,140,255,.25); }
+  .waves { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 0 6px; overflow: hidden; }
+  .wcol { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .wcol canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  .center.split #mixer { z-index: 1; background: var(--panel); }
+  .nud { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 70px; }
+  .nud button { width: 34px; height: 34px; background: rgba(20,21,25,.55); border: 0; border-radius: 6px; font: 400 26px/1 var(--display); color: #c9c8cf; cursor: pointer; touch-action: none; }
+
+  /* tab bar */
+  .tabs { display: flex; justify-content: center; gap: 44px; align-items: center; border-top: 1px solid var(--line); padding-top: 6px; }
+  .tabs button { background: transparent; border: 0; cursor: pointer; padding: 6px; display: grid; place-items: center; color: var(--fg); }
+  .tabs .dn { width: 30px; height: 28px; border-radius: 5px; background: #3a3b43; font: 700 15px var(--mono); }
+  .tabs .dn.live { background: var(--hue); color: #101012; }
+  .tabs svg { width: 26px; height: 26px; }
+  .tabs .on { color: var(--sync); }
+  .tabs [data-v="mixer"] { position: relative; }
+  .tabs [data-v="mixer"] i { position: absolute; right: -6px; top: 0; font: 700 9px/1 var(--display); letter-spacing: .05em; font-style: normal; background: var(--sync); color: #fff; border-radius: 4px; padding: 2px 3px; }
+  .tabs [data-v="mixer"]:not(.on) i { background: #3a3b43; color: var(--dim); }
+
+  /* bottom deck controls */
+  .ctrl { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; }
+  .bpmv { background: transparent; border: 0; cursor: pointer; text-align: left; padding: 0; width: 100%; max-width: 92px; }
+  .bpmv b { display: block; font: 500 20px/1.1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pill { width: 100%; max-width: 92px; height: 36px; border-radius: 8px; background: #18191d; border: 2px solid #3d3e46; font: 700 15px var(--display); letter-spacing: .08em; cursor: pointer; touch-action: none; }
+  .pill.sync.on { background: var(--sync); border-color: var(--sync); color: #fff; }
+  .pill.cue { height: 30px; }
+  .pill.cue.set { color: var(--cue); }
+  .playb { width: 58px; height: 58px; border-radius: 50%; background: #1d1e23; border: 3px solid #3d3e46; display: grid; place-items: center; cursor: pointer; touch-action: none; }
+  .playb.on { border-color: var(--play); }
+  .playb svg { width: 22px; height: 22px; margin-left: 3px; }
+  .playb.on svg.pl { display: none; } .playb:not(.on) svg.pa { display: none; } .playb.on svg { margin-left: 0; }
+
+  /* crossfader */
+  .xrow { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-inline: 6px; }
+  .curveb { width: 40px; height: 36px; border-radius: 18px; background: #2a2b31; border: 0; cursor: pointer; font: 700 11px var(--display); letter-spacing: .05em; color: var(--dim); touch-action: none; }
+  #modeb, #fxb { color: var(--fg); background: #22324a; } #fxb.rev { background: #3b2a55; color: #e2d0ff; }
+  .mixer.rev .fk, .mixer:not(.rev) .rk { display: none; }
+
+  /* sheets: deck settings and the library */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  [hidden] { display: none !important; }
+  .sheet { width: min(760px, 100%); max-height: 86%; background: var(--panel); border-radius: 14px 14px 0 0; border-top: 3px solid var(--hue, var(--line));
+    padding: 14px max(16px, env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  .shead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .shead h2 { margin: 0; font: 700 20px var(--display); letter-spacing: .04em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn { font: 600 14px/1 var(--display); letter-spacing: .07em; text-transform: uppercase; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; cursor: pointer; touch-action: manipulation; color: var(--fg); }
+  .btn.on { background: var(--sync); border-color: var(--sync); color: #fff; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .sheet, .list { touch-action: pan-y; } .sheet { overflow-y: auto; }
+  .srow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sgroup { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 2px; border-top: 1px solid var(--line); }
+  .sgroup > .lab { font-size: 12px; }
+  .stepper { display: flex; align-items: stretch; gap: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .stepper button { width: 48px; background: var(--panel2); border: 0; font: 600 22px/1 var(--display); color: var(--fg); cursor: pointer; touch-action: none; }
+  .stepper input, .stepper output { width: 112px; text-align: center; font: 600 24px var(--mono); background: #101114; color: var(--fg); border: 0; border-inline: 1px solid var(--line); padding: 8px 4px; display: grid; place-items: center; }
+  .srow .sub { color: var(--dim); font: 500 12.5px var(--mono); }
+  .btn.sm { padding: 9px 10px; font-size: 13px; }
+  select.btn { padding-right: 8px; }
+  .srow input[type=number], .srow input[type=search] { font: 500 16px var(--mono); background: #101114; color: var(--fg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; width: 110px; }
+  .srow input[type=search] { flex: 1; width: auto; min-width: 0; }
+  .note { color: var(--dim); font-size: 12.5px; margin: 0; }
+  .big { font: 600 22px var(--mono); }
+  .list { overflow-y: auto; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--line); -webkit-user-select: none; }
+  .track { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+  .track .nm { min-width: 0; } .track .nm b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .track .nm small { color: var(--dim); font: 500 11px var(--mono); }
+  .track .to { display: flex; gap: 4px; }
+  .track .to button { width: 32px; height: 32px; border-radius: 6px; border: 0; font: 700 14px var(--mono); background: var(--hue); color: #101012; cursor: pointer; }
+  .empty { color: var(--dim); padding: 18px 2px; }
+  input[type=file] { display: none; }
+  @media (max-width: 400px) { .playb { width: 52px; height: 52px; } .bpmv b { font-size: 17px; } }
+  /* phones in a browser: tighten every row so the mixer gets the room */
+  @media (max-height: 760px) {
+    .app { gap: 6px; padding-block: 6px; }
+    .art { width: 34px; height: 34px; border-radius: 7px; } .art svg { width: 18px; height: 18px; }
+    .tname { font-size: 12px; } .trem { font-size: 11px; } .ov { height: 14px; }
+    .kill { height: 30px; }
+    .tabs { padding-top: 2px; } .tabs button { padding: 3px 6px; } .tabs .dn { height: 24px; }
+    .ctrl { gap: 5px; } .bpmv b { font-size: 16px; } .pill { height: 30px; font-size: 14px; } .pill.cue { height: 26px; }
+    .playb { width: 46px; height: 46px; } .playb svg { width: 18px; height: 18px; }
+    .fader.h { height: 36px; } .curveb { width: 38px; height: 32px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="app">
+  <section class="cols" id="tiles" aria-label="Decks"></section>
+  <section class="center">
+    <div class="view mixer" id="mixer"><div class="cols" id="mcols"></div></div>
+    <div class="view waves" id="waves" hidden></div>
+  </section>
+  <section class="cols kills" id="kills" aria-label="Low cut or reverb out"></section>
+  <section class="cols" id="ctrls" aria-label="Transport"></section>
+  <div class="xrow"><button class="curveb" id="modeb" aria-label="Mixer view: EQ, faders, or waveforms">EQ</button><button class="curveb" id="curveb" aria-label="Crossfader curve">SMTH</button><div id="xf"></div><button class="curveb" id="fxb" aria-label="Knob: filter or reverb">FLT</button></div>
+</div>
+
+<div class="scrim" id="sheetScrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="scrim" id="libScrim" hidden><div class="sheet" id="lib" role="dialog" aria-modal="true" aria-label="Library">
+  <div class="shead"><h2>Library</h2><button class="btn" id="libClose">Close</button></div>
+  <div class="srow"><button class="btn" id="addFolder">Add a folder</button><button class="btn" id="addFiles">Add files</button><button class="btn" id="libClear">Clear</button><input type="search" id="libSearch" placeholder="Search tracks" aria-label="Search tracks"></div>
+  <p class="note" id="libNote">Tracks you add are saved on this device. Pick a deck to load a track.</p>
+  <div class="list" id="libList"></div>
+  <input type="file" id="folderIn" webkitdirectory directory multiple><input type="file" id="filesIn" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.aiff,.aif" multiple>
+</div></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (s, r = document) => r.querySelector(s);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ latencyHint: "interactive" });
+  const resume = () => { if (ctx.state !== "running") ctx.resume(); };
+  const ORDER = [2, 0, 1, 3];   // screen columns show decks 3 1 2 4
+  const HUES = ["var(--d1)", "var(--d2)", "var(--d3)", "var(--d4)"];
+  const NOTE_SVG = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 17.5V5.2l11-2.2v12.3a3 3 0 1 1-2-2.8V7.1l-7 1.4v9a3 3 0 1 1-2-2.8z"/></svg>`;
+
+  /* ---------- master: gain -> limiter -> meter -> out ---------- */
+  const master = ctx.createGain(); master.gain.value = 0.64;
+  const limiter = ctx.createDynamicsCompressor(); limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.1;
+  master.connect(limiter); limiter.connect(ctx.destination);
+  /* reverb: bass and fizz are filtered out before it (keeps the mix clean), then a hall built from
+     early reflections plus a dense stereo tail whose highs die faster than its mids, like a real room */
+  const revIn = ctx.createGain(), revHP = ctx.createBiquadFilter(), revLP = ctx.createBiquadFilter(), reverb = ctx.createConvolver(), revRet = ctx.createGain();
+  revHP.type = "highpass"; revHP.frequency.value = 280; revHP.Q.value = 0.6; revLP.type = "lowpass"; revLP.frequency.value = 8500; revLP.Q.value = 0.5;
+  { const sr = ctx.sampleRate, len = Math.round(sr * 3.4), ir = ctx.createBuffer(2, len, sr), pre = Math.round(sr * 0.018), rt60 = 2.6;
+    let seed = 99; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1;
+    const er = [[0.011, 0.55], [0.019, -0.42], [0.027, 0.38], [0.034, -0.33], [0.043, 0.3], [0.052, -0.26], [0.063, 0.22], [0.077, -0.18]];
+    let energy = 0;
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0, lp2 = 0;
+      for (let i = pre; i < len; i++) { const t = (i - pre) / sr, k = 0.85 * Math.exp(-t * 1.1) + 0.08;   // brightness falls over time
+        lp += (rnd() - lp) * k; lp2 += (lp - lp2) * Math.min(1, k * 1.6);
+        d[i] = lp2 * Math.exp(-6.91 * t / rt60) * Math.min(1, t / 0.03); }   // 2.6 s to fall 60 dB, eased in over 30 ms
+      for (const [et, g] of er) { const j = pre + Math.round((et + (c ? 0.0037 : 0)) * sr); d[j] += (c ? -g : g) * 3.2; }   // early reflections, mirrored per side for width
+      for (let i = 0; i < len; i++) energy += d[i] * d[i]; }
+    const norm = 1 / Math.sqrt(energy / 2); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] *= norm; }
+    reverb.buffer = ir; reverb.normalize = false; }
+  revRet.gain.value = 1.6;
+  const revSend = (v) => v * v * 1.2;   // squared, so the first half of the knob is a subtle wash
+  revIn.connect(revHP); revHP.connect(revLP); revLP.connect(reverb); reverb.connect(revRet); revRet.connect(master);
+
+  /* ---------- knobs and faders ---------- */
+  function polar(cx, cy, r, deg) { const a = (deg - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; }
+  function arc(cx, cy, r, d0, d1) { const [x0, y0] = polar(cx, cy, r, d0), [x1, y1] = polar(cx, cy, r, d1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${Math.abs(d1 - d0) > 180 ? 1 : 0} ${d1 > d0 ? 1 : 0} ${x1.toFixed(2)} ${y1.toFixed(2)}`; }
+  function makeKnob(host, o) {
+    const w = document.createElement("div"); w.className = "kwrap" + (o.cls ? " " + o.cls : "");
+    const k = document.createElement("div"); k.className = "knob " + (o.size || "big"); k.tabIndex = 0; k.setAttribute("role", "slider"); k.setAttribute("aria-label", o.aria || o.label || "knob"); k.setAttribute("aria-valuemin", 0); k.setAttribute("aria-valuemax", 100);
+    k.innerHTML = `<svg viewBox="0 0 48 48"><path d="${arc(24, 24, 21, -135, 135)}" fill="none" stroke="#0b0b0d" stroke-width="3.2" stroke-linecap="round"/><path class="val" fill="none" stroke="${o.hue || "#4aa3ff"}" stroke-width="3.2" stroke-linecap="round"/><circle cx="24" cy="24" r="16" fill="var(--knob)" stroke="#000"/><line class="ptr" x1="24" y1="23" x2="24" y2="11" stroke="#f2f2ee" stroke-width="3" stroke-linecap="round"/></svg>`;
+    w.append(k); if (o.label) { const l = document.createElement("span"); l.className = "lab"; l.textContent = o.label; w.append(l); } host.append(w);
+    const vp = $(".val", k), ptr = $(".ptr", k), st = { v: o.def };
+    const draw = () => { const ang = -135 + st.v * 270; ptr.setAttribute("transform", `rotate(${ang} 24 24)`); const from = o.bipolar ? 0 : -135; vp.setAttribute("d", Math.abs(ang - from) < 1 ? "" : arc(24, 24, 21, Math.min(from, ang), Math.max(from, ang))); k.setAttribute("aria-valuenow", Math.round(st.v * 100)); };
+    const set = (v, fire = true) => { st.v = clamp(v, 0, 1); draw(); if (fire && o.onChange) o.onChange(st.v); };
+    let sy = 0, sv = 0, drag = false, lastTap = 0;
+    k.addEventListener("pointerdown", (e) => { const now = performance.now(); if (now - lastTap < 300) { set(o.def); lastTap = 0; return; } lastTap = now; drag = true; sy = e.clientY; sv = st.v; k.setPointerCapture(e.pointerId); e.preventDefault(); resume(); });
+    k.addEventListener("pointermove", (e) => { if (drag) set(sv + (sy - e.clientY) / 170); });
+    const end = () => { drag = false; }; k.addEventListener("pointerup", end); k.addEventListener("pointercancel", end);
+    k.addEventListener("wheel", (e) => { e.preventDefault(); set(st.v - Math.sign(e.deltaY) * 0.04); }, { passive: false });
+    k.addEventListener("keydown", (e) => { const s = e.key === "ArrowUp" || e.key === "ArrowRight" ? 0.03 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -0.03 : 0; if (s) { e.preventDefault(); set(st.v + s); } });
+    draw(); if (o.onChange) o.onChange(st.v);
+    return { set, get: () => st.v };
+  }
+  function makeFader(host, o) {   // "v": 1 at the top; "h": 1 at the right. A double tap resets.
+    host.classList.add("fader", o.dir); host.tabIndex = 0; host.setAttribute("role", "slider"); host.setAttribute("aria-label", o.aria); host.setAttribute("aria-valuemin", 0); host.setAttribute("aria-valuemax", 100);
+    host.innerHTML = `<div class="track"></div><div class="ticks"></div><div class="thumb"></div>`;
+    const th = $(".thumb", host), st = { v: o.def }, pad = 6;
+    const draw = () => { const p = o.dir === "v" ? 1 - st.v : st.v; if (o.dir === "v") th.style.top = `calc(${pad}px + (100% - ${pad * 2}px) * ${p})`; else th.style.left = `calc(${pad}px + (100% - ${pad * 2}px) * ${p})`; host.setAttribute("aria-valuenow", Math.round(st.v * 100)); };
+    const set = (v, fire = true) => { st.v = clamp(v, 0, 1); draw(); if (fire && o.onChange) o.onChange(st.v); };
+    // drag moves the fader by how far you move (no jump to where you touched), so a stray tap doesn't slam it
+    let drag = false, s0 = 0, v0 = 0, lastTap = 0;
+    host.addEventListener("pointerdown", (e) => { const now = performance.now(); if (now - lastTap < 300) { set(o.def); lastTap = 0; return; } lastTap = now; drag = true; host.setPointerCapture(e.pointerId); s0 = o.dir === "v" ? e.clientY : e.clientX; v0 = st.v; e.preventDefault(); resume(); });
+    host.addEventListener("pointermove", (e) => { if (!drag) return; const r = host.getBoundingClientRect(); const d = o.dir === "v" ? -(e.clientY - s0) / (r.height - pad * 2) : (e.clientX - s0) / (r.width - pad * 2); set(v0 + d); });
+    const end = () => { drag = false; }; host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
+    host.addEventListener("keydown", (e) => { const s = e.key === "ArrowUp" || e.key === "ArrowRight" ? 0.02 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -0.02 : 0; if (s) { e.preventDefault(); set(st.v + s); } });
+    draw(); if (o.onChange) o.onChange(st.v);
+    return { set, get: () => st.v };
+  }
+
+  /* ---------- mappings ---------- */
+  const dbToGain = (db) => Math.pow(10, db / 20);
+  const eqDb = (v) => v < 0.5 ? -40 + (v / 0.5) * 40 : (v - 0.5) / 0.5 * 6;
+  const taper = (v) => v * v;
+  let xfCurve = "smooth", xfPos = 0.5;
+  const xfGains = () => xfCurve === "smooth" ? [Math.cos(xfPos * Math.PI / 2), Math.sin(xfPos * Math.PI / 2)] : [clamp((1 - xfPos) * 10, 0, 1), clamp(xfPos * 10, 0, 1)];
+
+  /* ---------- demo loops (decks 1 and 2 start with these) ---------- */
+  function makeDemo(kind) {
+    const sr = ctx.sampleRate, beat = 60 / 124, bars = 8, len = Math.round(bars * 4 * beat * sr), buf = ctx.createBuffer(2, len, sr), d = buf.getChannelData(0);
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1;
+    const add = (at, n, fn) => { const s = Math.round(at * sr); for (let i = 0; i < n && s + i < len; i++) d[s + i] += fn(i / sr); };
+    for (let b = 0; b < bars * 4; b++) {
+      const t0 = b * beat;
+      if (kind === "kick") { add(t0, Math.round(0.32 * sr), (t) => Math.sin(2 * Math.PI * (45 * t + 105 * (1 - Math.exp(-t * 28)) / 28)) * Math.exp(-t * 9) * 0.9); let lp = 0; add(t0 + beat / 2, Math.round(0.07 * sr), (t) => { const n = rnd(), o = n - lp; lp = n; return o * Math.exp(-t * 60) * 0.22; }); }
+      else { const pat = [55, 55, 82.4, 55, 73.4, 55, 82.4, 98]; for (let h = 0; h < 2; h++) { const f = pat[(b * 2 + h) % 8]; add(t0 + h * beat / 2, Math.round(beat / 2 * sr * 0.95), (t) => Math.tanh((Math.sin(2 * Math.PI * f * t) * 1.3 + (((f * t) % 1) * 2 - 1) * 0.35) * 1.6) * Math.exp(-t * 5.5) * 0.5); } }
+    }
+    for (let i = 0; i < len; i++) d[i] = Math.tanh(d[i]); buf.getChannelData(1).set(d); return buf;
+  }
+
+  /* ---------- analysis: tempo, first beat and key ---------- */
+  function mono(buf, maxSec) { const sr = buf.sampleRate, n = Math.min(buf.length, Math.round(maxSec * sr)), start = Math.max(0, Math.floor((buf.length - n) / 2)), a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = (a[start + i] + b[start + i]) * 0.5; return { x: out, start: start / sr }; }
+  /* Tempo and beat grid, from the whole track:
+     1. an onset curve (how suddenly the low, mid and high bands get louder), 5.8 ms per step;
+     2. the likely tempo, by autocorrelation, leaning toward 85-175 BPM;
+     3. beat tracking (dynamic programming: each beat lands on a strong onset about one beat after the last);
+     4. a straight line fitted through all the beats, which gives an exact BPM and grid for steady dance tracks.
+     A BPM from the file's tags replaces step 2 and fixes the slope in step 4. */
+  function onsets(buf) {
+    const sr0 = buf.sampleRate, dec = Math.max(1, Math.round(sr0 / 11025)), sr = sr0 / dec, len = Math.min(buf.length, Math.round(sr0 * 480)), n = Math.floor(len / dec);
+    const a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a, hop = 64, F = Math.floor(n / hop);
+    const kL = 1 - Math.exp(-2 * Math.PI * 150 / sr), kH = 1 - Math.exp(-2 * Math.PI * 2500 / sr);
+    const bands = [new Float32Array(F), new Float32Array(F), new Float32Array(F)], low = new Float32Array(F);
+    let lp = 0, lp2 = 0, i0 = 0;
+    for (let f = 0; f < F; f++) { let eL = 0, eM = 0, eH = 0;
+      for (let j = 0; j < hop; j++, i0++) { let v = 0; const o = i0 * dec; for (let d = 0; d < dec; d++) v += a[o + d] + b[o + d]; v /= 2 * dec;
+        lp += (v - lp) * kL; lp2 += (v - lp2) * kH; const m = lp2 - lp, h = v - lp2; eL += lp * lp; eM += m * m; eH += h * h; }
+      bands[0][f] = Math.log(1e-6 + eL); bands[1][f] = Math.log(1e-6 + eM); bands[2][f] = Math.log(1e-6 + eH); }
+    const on = new Float32Array(F), W = [1, 0.8, 0.6];
+    for (let k = 0; k < 3; k++) { const e = bands[k], d = new Float32Array(F); let sd = 0;
+      for (let f = 1; f < F; f++) { d[f] = Math.max(0, e[f] - e[f - 1]); sd += d[f] * d[f]; } sd = Math.sqrt(sd / F) || 1;
+      for (let f = 0; f < F; f++) { on[f] += W[k] * d[f] / sd; if (k === 0) low[f] = d[f] / sd; } }
+    // take away the local average so steady noise doesn't count
+    const R = 43, out = new Float32Array(F); let acc = 0;
+    for (let f = 0; f < F + R; f++) { if (f < F) acc += on[f]; if (f - 2 * R - 1 >= 0) acc -= on[f - 2 * R - 1]; const c = f - R; if (c >= 0 && c < F) out[c] = Math.max(0, on[c] - acc / (Math.min(F - 1, f) - Math.max(0, f - 2 * R) + 1)); }
+    let sd = 0; for (const v of out) sd += v * v; sd = Math.sqrt(sd / F) || 1; for (let f = 0; f < F; f++) out[f] /= sd;
+    return { on: out, low, fps: sr / hop };
+  }
+  function tempoCandidates(on, fps) {   // peaks of a beat-comb autocorrelation, plus their half, double, 2/3 and 3/2 relatives
+    const n = on.length, maxLag = Math.min(n - 1, Math.ceil(4 * 60 * fps / 70) + 2), ac = new Float32Array(maxLag + 1);
+    for (let L = Math.floor(60 * fps / 360); L <= maxLag; L++) { let sum = 0; for (let f = 0; f + L < n; f++) sum += on[f] * on[f + L]; ac[L] = sum / (n - L); }
+    const acf = (L) => { if (L >= maxLag) return 0; const i = Math.floor(L), t = L - i; return ac[i] * (1 - t) + ac[i + 1] * t; };
+    const sc = []; for (let b = 70; b <= 180; b += 0.25) { const L = 60 * fps / b; sc.push([b, acf(L) + acf(2 * L) / 2 + acf(4 * L) / 3 + acf(L / 2) / 2]); }
+    const peaks = sc.filter((v, i) => i > 0 && i < sc.length - 1 && v[1] >= sc[i - 1][1] && v[1] >= sc[i + 1][1]).sort((x, y) => y[1] - x[1]).slice(0, 4).map((v) => v[0]);
+    const out = []; for (const p of peaks) for (const m of [1, 2, 0.5, 1.5, 2 / 3]) { const c = p * m; if (c >= 70 && c <= 180 && !out.some((o) => Math.abs(o / c - 1) < 0.02)) out.push(c); }
+    return out;
+  }
+  function gridStrength(on, fps, a, b) {   // how hard the grid's beats hit, against the off-beats between them
+    const pk = (f) => { f = Math.round(f); let m = 0; for (let d = -2; d <= 2; d++) m = Math.max(m, on[f + d] || 0); return m; };
+    let sb = 0, so = 0, c = 0; for (let k = Math.ceil(-a / b); a + (k + 1) * b < on.length; k++) { sb += pk(a + k * b); so += pk(a + (k + 0.5) * b); c++; }
+    return c ? (sb - 0.5 * so) / c : 0;
+  }
+  function trackBeats(on, P) {
+    const n = on.length, score = new Float32Array(n), back = new Int32Array(n).fill(-1), lo = Math.round(P * 0.5), hi = Math.round(P * 2), alpha = 60;
+    for (let t = 0; t < n; t++) { let best = 0, bi = -1;
+      for (let pr = t - hi; pr <= t - lo; pr++) { if (pr < 0) continue; const s = score[pr] - alpha * Math.log((t - pr) / P) ** 2; if (s > best) { best = s; bi = pr; } }
+      score[t] = on[t] + best; back[t] = bi; }
+    let t = 0, m = -1; for (let i = Math.max(0, n - Math.round(P)); i < n; i++) if (score[i] > m) { m = score[i]; t = i; }
+    const beats = []; while (t >= 0) { beats.push(t); t = back[t]; } return beats.reverse();
+  }
+  function fitGrid(beats, P, fixedP) {
+    if (beats.length < 8) return null;
+    let k = [0]; for (let i = 1; i < beats.length; i++) k.push(k[i - 1] + Math.max(1, Math.round((beats[i] - beats[i - 1]) / P)));
+    let use = beats.map(() => true), a = beats[0], b = P;
+    for (let it = 0; it < 4; it++) {
+      let sk = 0, st = 0, skk = 0, skt = 0, c = 0;
+      for (let i = 0; i < beats.length; i++) if (use[i]) { sk += k[i]; st += beats[i]; skk += k[i] * k[i]; skt += k[i] * beats[i]; c++; }
+      if (c < 8) break;
+      if (fixedP) { b = fixedP; a = (st - b * sk) / c; } else { b = (c * skt - sk * st) / (c * skk - sk * sk); a = (st - b * sk) / c; }
+      // beats far off the line are fills, breaks or a tracking slip: leave them out of the next pass
+      for (let i = 0; i < beats.length; i++) use[i] = Math.abs(beats[i] - (a + b * k[i])) < b * (it < 2 ? 0.2 : 0.1);
+    }
+    return { a, b };
+  }
+  function analyzeTempo(buf, tagBpm) {
+    const { on, low, fps } = onsets(buf); if (on.length < fps * 8) return null;
+    let g = null, P = 0, best = -1e9;
+    for (const c of tagBpm ? [tagBpm] : tempoCandidates(on, fps)) { const Pc = 60 * fps / c, gc = fitGrid(trackBeats(on, Pc), Pc, 0); if (!gc) continue;
+      const bc = 60 * fps / gc.b, sc = gridStrength(on, fps, gc.a, gc.b) * Math.exp(-0.5 * Math.log2(bc / 120) ** 2) * (bc < 80 ? 0.35 : bc < 88 && bc * 2 <= 180 ? 0.7 : 1);
+      if (sc > best) { best = sc; g = gc; P = Pc; } }
+    if (!g) return null;
+    let exact = 60 * fps / g.b;
+    if (!tagBpm && Math.abs(exact - Math.round(exact)) < 0.06) exact = Math.round(exact);   // most dance tracks sit on a whole BPM
+    if (tagBpm && Math.abs(exact - tagBpm) < 0.06) exact = tagBpm;
+    const bl = 60 / exact; P = bl * fps;
+    // fit the phase again with the final beat length
+    let sum = 0, c = 0; const beats = trackBeats(on, P);
+    for (const t of beats) { const k = Math.round((t - g.a) / P), r = t - (g.a + k * P); if (Math.abs(r) < P * 0.1) { sum += r; c++; } }
+    const a = (g.a + (c ? sum / c : 0)) / fps;
+    // bar 1 is the first beat with sound: dance tracks almost always start on a downbeat (and you can move it with "Downbeat here")
+    const st = firstSound(buf), first = a + Math.ceil((st - 0.05 - a) / bl) * bl, bar = 4 * bl;
+    return { bpm: Math.round(exact * 100) / 100, beat0: ((first % bar) + bar) % bar };
+  }
+
+  function firstSound(buf) { const a = buf.getChannelData(0), sr = buf.sampleRate; let pk = 0; for (let i = 0; i < a.length; i += 16) pk = Math.max(pk, Math.abs(a[i]));
+    for (let i = 0; i < a.length; i += 16) if (Math.abs(a[i]) > pk * 0.05) return i / sr; return 0; }
+  /* BPM and key from file tags: ID3 (mp3, wav, aiff), MP4 (m4a, aac, alac) and FLAC. Rekordbox, Serato, Traktor, Mixed In Key and most tag editors write these. */
+  function readTags(ab) {
+    const u = new Uint8Array(ab), dv = new DataView(ab), out = {};
+    const str = (o, l) => String.fromCharCode(...u.subarray(o, o + l));
+    const text = (o, l, enc) => { const b = u.subarray(o, o + l); try { return new TextDecoder(enc === 0 ? "latin1" : enc === 3 ? "utf-8" : enc === 2 ? "utf-16be" : "utf-16").decode(b).replace(/\0/g, "").trim(); } catch (e) { return ""; } };
+    function id3(o) {
+      if (str(o, 3) !== "ID3") return; const v = u[o + 3], size = (u[o + 6] << 21) | (u[o + 7] << 14) | (u[o + 8] << 7) | u[o + 9]; let p = o + 10, end = Math.min(u.length, p + size);
+      if (u[o + 5] & 0x40 && v >= 3) p += v === 4 ? ((u[p] << 21) | (u[p + 1] << 14) | (u[p + 2] << 7) | u[p + 3]) : dv.getUint32(p) + 4;
+      while (p + (v === 2 ? 6 : 10) < end) {
+        const id = str(p, v === 2 ? 3 : 4); if (!/^[A-Z0-9]{3,4}$/.test(id)) break;
+        const fl = v === 2 ? (u[p + 3] << 16) | (u[p + 4] << 8) | u[p + 5] : v === 4 ? (u[p + 4] << 21) | (u[p + 5] << 14) | (u[p + 6] << 7) | u[p + 7] : dv.getUint32(p + 4);
+        const d = p + (v === 2 ? 6 : 10); if (fl <= 0 || d + fl > end) break;
+        if (id === "TBPM" || id === "TBP") out.bpm = text(d + 1, fl - 1, u[d]);
+        if (id === "TKEY" || id === "TKE") out.key = text(d + 1, fl - 1, u[d]);
+        if (id === "TXXX") { const t = text(d + 1, fl - 1, u[d]).split(/\0|\u0000/); const all = text(d + 1, fl - 1, u[d]); if (/^(initialkey|key)/i.test(all) && !out.key) out.key = all.replace(/^(initial\s*key|key)/i, ""); }
+        p = d + fl; }
+    }
+    const tag4 = str(0, 4);
+    if (str(0, 3) === "ID3") id3(0);
+    else if (tag4 === "fLaC") { let p = 4;
+      while (p + 4 < u.length) { const last = u[p] & 0x80, type = u[p] & 0x7f, l = (u[p + 1] << 16) | (u[p + 2] << 8) | u[p + 3], d = p + 4;
+        if (type === 4) { let q = d + 4 + dv.getUint32(d, true); const cnt = dv.getUint32(q, true); q += 4;
+          for (let i = 0; i < cnt && q < d + l; i++) { const cl = dv.getUint32(q, true), c = text(q + 4, cl, 3), [k, ...v] = c.split("="), val = v.join("=");
+            if (/^(BPM|TBPM|TEMPO)$/i.test(k)) out.bpm = val; if (/^(INITIALKEY|KEY|INITIAL_KEY)$/i.test(k)) out.key = val; q += 4 + cl; } }
+        if (last) break; p = d + l; } }
+    else if (tag4 === "RIFF" || tag4 === "FORM") { const le = tag4 === "RIFF"; let p = 12;
+      while (p + 8 < u.length) { const id = str(p, 4).toLowerCase(), l = dv.getUint32(p + 4, le); if (id === "id3 ") id3(p + 8); p += 8 + l + (l & 1); } }
+    else if (str(4, 4) === "ftyp") {
+      const walk = (p, end, inMeta) => { while (p + 8 <= end) { let l = dv.getUint32(p); const t = str(p + 4, 4); if (l < 8) l = end - p; const e = Math.min(end, p + l);
+          if (["moov", "udta", "ilst"].includes(t)) walk(p + 8, e);
+          else if (t === "meta") walk(p + 12, e);
+          else if (t === "tmpo" && str(p + 12, 4) === "data") out.bpm = String(dv.getUint16(p + 24));
+          else if (t === "----") { let q = p + 8, name = "", val = ""; while (q + 8 <= e) { const ql = dv.getUint32(q), qt = str(q + 4, 4); if (qt === "name") name = text(q + 12, ql - 12, 3); if (qt === "data") val = text(q + 16, ql - 16, 3); if (ql < 8) break; q += ql; }
+            if (/initialkey|^key$/i.test(name)) out.key = val; if (/^bpm$/i.test(name) && !out.bpm) out.bpm = val; }
+          p += l; } };
+      walk(0, u.length); }
+    const bpm = parseFloat(String(out.bpm || "").replace(",", "."));
+    return { bpm: bpm >= 40 && bpm <= 250 ? bpm : 0, key: parseKey(out.key) };
+  }
+  function parseKey(sv) {
+    if (!sv) return null; const s = String(sv).trim().replace(/♯/g, "#").replace(/♭/g, "b");
+    let m = s.match(/^0?(\d{1,2})\s*([AB])$/i);   // Camelot
+    if (m) { const c = +m[1], minor = m[2].toUpperCase() === "A"; for (let pc = 0; pc < 12; pc++) { const k = { pc, minor }; if (camelot(k) === c) return k; } return null; }
+    m = s.match(/^0?(\d{1,2})\s*([dm])$/i);   // Open Key: 1d = C major = 8B
+    if (m) { const c = ((+m[1] - 1 + 7) % 12) + 1, minor = m[2].toLowerCase() === "m"; for (let pc = 0; pc < 12; pc++) { const k = { pc, minor }; if (camelot(k) === c) return k; } return null; }
+    m = s.match(/^([A-Ga-g])\s*([#b]?)\s*(m|min|minor|maj|major|dur|moll)?$/);
+    if (!m) return null; let pc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
+    return { pc: (pc + 12) % 12, minor: /^(m|min|minor|moll)$/i.test(m[3] || "") };
+  }
+  /* what the page learned or was told about each track, kept in this browser */
+  const store = { get(id) { try { return id ? JSON.parse(localStorage.getItem("qd2:" + id)) : null; } catch (e) { return null; } },
+    set(id, v) { try { if (id) localStorage.setItem("qd2:" + id, JSON.stringify(v)); } catch (e) {} } };
+  function fft(re, im) { const n = re.length; for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+    for (let len = 2; len <= n; len <<= 1) { const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang); for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let j = 0; j < len / 2; j++) { const a = i + j, b = a + len / 2, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr; re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti; const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } } } }
+  const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const corr = (a, b) => { const ma = a.reduce((s, v) => s + v, 0) / 12, mb = b.reduce((s, v) => s + v, 0) / 12; let n = 0, da = 0, db = 0; for (let i = 0; i < 12; i++) { n += (a[i] - ma) * (b[i] - mb); da += (a[i] - ma) ** 2; db += (b[i] - mb) ** 2; } return n / Math.sqrt(da * db || 1); };
+  function detectKey(buf) {
+    const sr = buf.sampleRate, { x } = mono(buf, 240), N = 8192, frames = Math.min(96, Math.floor(x.length / N)); if (frames < 2) return null;
+    const chroma = new Array(12).fill(0), re = new Float32Array(N), im = new Float32Array(N), step = Math.floor((x.length - N) / frames);
+    for (let f = 0; f < frames; f++) { const o = f * step; for (let i = 0; i < N; i++) { re[i] = x[o + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; } fft(re, im);
+      for (let k = Math.ceil(100 * N / sr); k < Math.floor(2200 * N / sr); k++) { const fr = k * sr / N, m = Math.sqrt(re[k] * re[k] + im[k] * im[k]), pc = ((Math.round(12 * Math.log2(fr / 261.626)) % 12) + 12) % 12; chroma[pc] += Math.sqrt(m); } }
+    let best = -2, key = null; for (let t = 0; t < 12; t++) for (const [prof, minor] of [[MAJ, false], [MIN, true]]) { const r = corr(chroma, prof.map((_, i) => prof[(i - t + 12) % 12])); if (r > best) { best = r; key = { pc: t, minor }; } }
+    return best < 0.05 ? null : key;
+  }
+  const NOTE = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  const camelot = (k) => { const pc = k.minor ? (k.pc + 3) % 12 : k.pc; return ((pc * 7) % 12 + 7) % 12 + 1; };
+  const keyName = (k) => k ? NOTE[k.pc] + (k.minor ? "m" : "") : "";
+  const camName = (k) => k ? camelot(k) + (k.minor ? "A" : "B") : "";
+  const shiftKey = (k, st) => k ? { pc: (((k.pc + Math.round(st)) % 12) + 12) % 12, minor: k.minor } : null;
+  function compatible(a, b) { if (!a || !b) return null; const na = camelot(a), nb = camelot(b), d = Math.min((na - nb + 12) % 12, (nb - na + 12) % 12); return d === 0 || (d === 1 && a.minor === b.minor); }
+
+  /* ---------- the pitch shifter (key lock and key shifts) ---------- */
+  const SHIFTER = `class PS extends AudioWorkletProcessor {
+    static get parameterDescriptors() { return [{ name: "ratio", defaultValue: 1, minValue: 0.25, maxValue: 4, automationRate: "k-rate" }]; }
+    constructor() { super(); this.N = 16384; this.b = [new Float32Array(16384), new Float32Array(16384)]; this.w = 0; this.p = 0; this.W = 1600; }
+    rd(b, x) { const N = this.N; let i = Math.floor(x); const f = x - i; i = ((i % N) + N) % N; return b[i] * (1 - f) + b[(i + 1) % N] * f; }
+    process(ins, outs, params) { const inp = ins[0], out = outs[0], r = params.ratio[0], W = this.W; if (!inp || !inp.length) { for (const o of out) o.fill(0); return true; }
+      const len = out[0].length, by = Math.abs(r - 1) < 1e-4;
+      for (let i = 0; i < len; i++) { for (let c = 0; c < 2; c++) this.b[c][this.w] = (inp[c] || inp[0])[i];
+        if (by) { for (let c = 0; c < out.length; c++) out[c][i] = (inp[c] || inp[0])[i]; }
+        else { const p1 = this.p, p2 = (p1 + 0.5) % 1, g1 = Math.sin(Math.PI * p1) ** 2, g2 = Math.sin(Math.PI * p2) ** 2;
+          for (let c = 0; c < out.length; c++) { const b = this.b[c < 2 ? c : 0]; out[c][i] = this.rd(b, this.w - p1 * W - 2) * g1 + this.rd(b, this.w - p2 * W - 2) * g2; }
+          this.p += (1 - r) / W; this.p -= Math.floor(this.p); }
+        this.w = (this.w + 1) % this.N; }
+      return true; } }
+  registerProcessor("pitch-shift", PS);`;
+  let shiftOK = false;
+  async function loadShifter() { if (!ctx.audioWorklet) return false;
+    for (const u of [URL.createObjectURL(new Blob([SHIFTER], { type: "application/javascript" })), "data:application/javascript;charset=utf-8," + encodeURIComponent(SHIFTER)]) { try { await ctx.audioWorklet.addModule(u); return true; } catch (e) {} }
+    return false; }
+
+  /* ---------- decks ---------- */
+  const decks = []; let startOrder = 0, fxMode = "flt";
+  const fmtT = (s) => { s = Math.max(0, s); return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); };
+  const LOOPS = [0.25, 0.5, 1, 2, 4, 8, 16, 32];
+  const id0 = (d) => !!d.id;   // a loaded file (not a demo loop)
+  let leadDeck = null;   // the deck whose tempo or key you last changed by hand leads the synced decks
+  class Deck {
+    constructor(i) {
+      this.i = i; this.n = i + 1; this.hue = HUES[i]; this.side = i % 2 === 0 ? "L" : "R";   // decks 1 and 3 on the left of the crossfader, 2 and 4 on the right
+      Object.assign(this, { buf: null, name: "", playing: false, src: null, _pos: 0, cuePt: 0, p0: 0, t0: 0, bend: 0, tempo: 0, rate: 1, repeat: false, preview: false, peaks: null, hp: null, level: 0,
+        bpm: 0, beat0: 0, key: null, transpose: 0, keylock: false, synced: false, started: 0, shifter: null, loopN: 8, looping: false, ls: 0, le: 0, pll: 0, id: "", src0: "", taps: [], lowKill: false, lowV: 0.5, autoKey: false, revV: 0, revOut: false });
+      this.trim = ctx.createGain(); this.lo = ctx.createBiquadFilter(); this.lo.type = "lowshelf"; this.lo.frequency.value = 110;
+      this.mid = ctx.createBiquadFilter(); this.mid.type = "peaking"; this.mid.frequency.value = 1000; this.mid.Q.value = 0.8;
+      this.hi = ctx.createBiquadFilter(); this.hi.type = "highshelf"; this.hi.frequency.value = 4500;
+      this.lp = ctx.createBiquadFilter(); this.lp.type = "lowpass"; this.lp.frequency.value = 22000; this.lp.Q.value = 0.9;
+      this.hp = ctx.createBiquadFilter(); this.hp.type = "highpass"; this.hp.frequency.value = 10; this.hp.Q.value = 0.9;
+      this.chan = ctx.createGain(); this.xf = ctx.createGain(); this.an = ctx.createAnalyser(); this.an.fftSize = 256; this.inNode = this.trim;
+      this.trim.connect(this.lo); this.lo.connect(this.mid); this.mid.connect(this.hi); this.hi.connect(this.lp); this.lp.connect(this.hp); this.hp.connect(this.chan); this.chan.connect(this.an); this.chan.connect(this.xf); this.dry = ctx.createGain(); this.send = ctx.createGain(); this.send.gain.value = 0; this.xf.connect(this.dry); this.dry.connect(master); this.xf.connect(this.send); this.send.connect(revIn);
+      /* echo: half-beat repeats that get darker each time, played dry and also fed into the room */
+      this.eSend = ctx.createGain(); this.eSend.gain.value = 0; this.eDel = ctx.createDelay(4); this.eDel.delayTime.value = 0.25; this.eLP = ctx.createBiquadFilter(); this.eLP.type = "lowpass"; this.eLP.frequency.value = 3800; this.eHP = ctx.createBiquadFilter(); this.eHP.type = "highpass"; this.eHP.frequency.value = 220; this.eFb = ctx.createGain(); this.eFb.gain.value = 0.5; this.eOut = ctx.createGain(); this.eOut.gain.value = 0.9; this.eRev = ctx.createGain(); this.eRev.gain.value = 0.45;
+      this.xf.connect(this.eSend); this.eSend.connect(this.eDel); this.eDel.connect(this.eLP); this.eLP.connect(this.eHP); this.eHP.connect(this.eFb); this.eFb.connect(this.eDel); this.eHP.connect(this.eOut); this.eOut.connect(master); this.eOut.connect(this.eRev); this.eRev.connect(revIn);
+    }
+    /* --- the screen pieces for this deck --- */
+    buildUI() {
+      const hue = this.hue, n = this.n;
+      const t = document.createElement("div"); t.className = "tile"; t.style.setProperty("--hue", hue);
+      t.innerHTML = `<div class="trow"><button class="art" aria-label="Load a track on deck ${n}">${NOTE_SVG}</button><button class="keychip" aria-label="Deck ${n} key and tempo"></button></div><div class="tname empty">Tap to load</div><div class="trem"></div><canvas class="ov" aria-label="Deck ${n} overview, tap to jump"></canvas>`;
+      $("#tiles").append(t); this.tile = t; this.ovc = $(".ov", t);
+      $(".art", t).onclick = () => openLibrary(this); $(".keychip", t).onclick = () => openSheet(this);
+      this.ovc.addEventListener("pointerdown", (e) => { if (!this.buf) return; const r = this.ovc.getBoundingClientRect(); resume(); this.seek(clamp((e.clientX - r.left) / r.width, 0, 1) * this.dur); });
+      // low cut: tap toggles, hold cuts only while held
+      const kb = document.createElement("button"); kb.className = "kill"; kb.style.setProperty("--hue", hue); kb.setAttribute("aria-label", `Cut deck ${n}'s low end`); kb.setAttribute("aria-pressed", "false");
+      kb.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 12c3 0 4-7 7-7h7"/><path d="M3 3l10 10"/></svg><span>LOW</span>`;
+      $("#kills").append(kb); this.killEl = kb;
+      let kd = 0, kWas = false; kb.addEventListener("pointerdown", (e) => { e.preventDefault(); resume(); kd = performance.now(); kWas = fxMode === "rev" ? this.revOut : this.lowKill; this.setK(!kWas); kb.setPointerCapture(e.pointerId); });
+      const kUp = () => { if (!kd) return; if (performance.now() - kd > 350) this.setK(kWas); kd = 0; }; kb.addEventListener("pointerup", kUp); kb.addEventListener("pointercancel", kUp);
+      // mixer column: filter and trim on top, then the EQ knobs (hidden in slider mode) beside the fader
+      const m = document.createElement("div"); m.className = "mcol"; m.style.setProperty("--hue", hue);
+      m.innerHTML = `<div class="kcol"></div><div class="fh"></div><div class="meter"><i></i></div>`;
+      $("#mcols").append(m); this.meterEl = $(".meter i", m);
+      const kt = $(".kcol", m), ch = `deck ${n}`, blue = "#4aa3ff";
+      makeKnob(kt, { cls: "rk", label: "Reverb", aria: "Reverb " + ch, def: 0, hue: "#b58cff", onChange: (v) => { this.revV = v; if (!this.revOut) { this.send.gain.setTargetAtTime(revSend(v), ctx.currentTime, 0.02); this.eSend.gain.setTargetAtTime(v * v * 0.5, ctx.currentTime, 0.02); } } });
+      makeKnob(kt, { cls: "fk", label: "Filter", aria: "Filter " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { const x = (v - 0.5) * 2, tt = ctx.currentTime; this.lp.frequency.setTargetAtTime(x < -0.04 ? 22000 * Math.pow(160 / 22000, -x) : 22000, tt, 0.015); this.hp.frequency.setTargetAtTime(x > 0.04 ? 30 * Math.pow(9000 / 30, x) : 10, tt, 0.015); } });
+      makeKnob(kt, { size: "small", cls: "eqk", label: "Gain", aria: "Gain " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => this.trim.gain.setTargetAtTime(dbToGain((v - 0.5) * 24), ctx.currentTime, 0.01) });
+      for (const [lab, node] of [["High", this.hi], ["Mid", this.mid], ["Low", this.lo]]) makeKnob(kt, { cls: lab === "Low" ? "" : "eqk", label: lab, aria: lab + " " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { if (lab === "Low") { this.lowV = v; if (this.lowKill) return; } node.gain.setTargetAtTime(eqDb(v), ctx.currentTime, 0.01); } });
+      makeFader($(".fh", m), { dir: "v", def: 0.85, aria: "Volume " + ch, onChange: (v) => this.chan.gain.setTargetAtTime(taper(v), ctx.currentTime, 0.01) });
+      // waveform column
+      const w = document.createElement("div"); w.className = "wcol"; w.innerHTML = `<canvas aria-label="Deck ${n} waveform: drag to move through the track"></canvas><div class="nud"><button aria-label="Nudge deck ${n} faster">+</button><button aria-label="Nudge deck ${n} slower">−</button></div>`;
+      $("#waves").append(w); this.wc = $("canvas", w);
+      const [np, nm] = w.querySelectorAll(".nud button");
+      for (const [el, s] of [[np, 0.04], [nm, -0.04]]) { el.addEventListener("pointerdown", (e) => { resume(); this.setBend(s); el.setPointerCapture(e.pointerId); e.preventDefault(); }); const up = () => this.setBend(0); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); }
+      // touch the waveform to hold it, drag to the bar you want, let go to carry on; with sync on it lands on the leader's beat
+      let dy = null, moved = 0, was = false;
+      this.wc.addEventListener("pointerdown", (e) => { if (!this.buf) return; resume(); dy = e.clientY; moved = 0; was = this.playing; this.held = true; if (was) this.pause(); this.wc.setPointerCapture(e.pointerId); e.preventDefault(); });
+      this.wc.addEventListener("pointermove", (e) => { if (dy === null) return; const pps = this.wc.clientHeight / 8 / this.rate, d = e.clientY - dy; dy = e.clientY; moved += Math.abs(d); this._pos = clamp(this._pos - d / pps, 0, this.dur); });
+      const endDrag = () => { if (dy === null) return; dy = null; this.held = false;
+        if (this.bpm && moved > 4 && !this.synced) { const bl = 60 / this.bpm; this._pos = Math.max(0, this.beat0 + Math.round((this._pos - this.beat0) / bl) * bl); }   // land on a beat
+        if (was) this.play(); else if (this.synced) { const L = this.leader(); if (L && L.playing) this.alignPhase(L, 0, true); } };
+      this.wc.addEventListener("pointerup", endDrag); this.wc.addEventListener("pointercancel", endDrag);
+      // transport
+      const c = document.createElement("div"); c.className = "ctrl"; c.style.setProperty("--hue", hue);
+      c.innerHTML = `<button class="bpmv" aria-label="Deck ${n} tempo: tap to type a BPM"><span class="lab">BPM</span><b>– –</b></button><button class="pill sync">SYNC</button><button class="pill cue">CUE</button><button class="playb" aria-label="Play or pause deck ${n}"><svg class="pl" viewBox="0 0 24 24" fill="#fff"><path d="M6 3.5v17l15-8.5z"/></svg><svg class="pa" viewBox="0 0 24 24" fill="#fff"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg></button>`;
+      $("#ctrls").append(c); this.ctrl = c;
+      $(".bpmv", c).onclick = () => openSheet(this, true);
+      const press = (el, fn) => el.addEventListener("pointerdown", (e) => { e.preventDefault(); resume(); fn(); });
+      press($(".sync", c), () => this.setSync(!this.synced));
+      press($(".playb", c), () => this.playing ? this.pause() : this.play());
+      $(".playb", c).addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.playing ? this.pause() : this.play(); } });
+      const cue = $(".cue", c); cue.addEventListener("pointerdown", (e) => { resume(); this.cueDown(); e.preventDefault(); }); cue.addEventListener("pointerup", () => this.cueUp()); cue.addEventListener("pointercancel", () => this.cueUp());
+      this.applyXf(); this.show();
+    }
+    setK(on) { if (fxMode === "rev") this.setRevOut(on); else this.setKill(on); }
+    setKill(on) { this.lowKill = on; this.lo.gain.setTargetAtTime(on ? -40 : eqDb(this.lowV), ctx.currentTime, 0.006); this.showKill(); }
+    /* reverb out: the dry track cuts at once; the last beat keeps echoing in half-beat repeats through the room */
+    setRevOut(on) { this.revOut = on; const t = ctx.currentTime, beat = this.bpm ? 60 / this.effBpm : 0.5; this.dry.gain.cancelScheduledValues(t); this.send.gain.cancelScheduledValues(t);
+      this.eSend.gain.cancelScheduledValues(t); this.eFb.gain.cancelScheduledValues(t); this.eDel.delayTime.setTargetAtTime(beat / 2, t, 0.002);
+      if (on) { this.dry.gain.setTargetAtTime(0, t, 0.006); this.send.gain.setTargetAtTime(Math.max(revSend(this.revV), 0.9), t, 0.004); this.send.gain.setTargetAtTime(0, t + beat, 0.15);
+        this.eSend.gain.setTargetAtTime(1, t, 0.004); this.eSend.gain.setTargetAtTime(0, t + beat, 0.02); this.eFb.gain.setTargetAtTime(0.62, t, 0.01); }   // the last beat keeps echoing for about 4 s
+      else { this.dry.gain.setTargetAtTime(1, t, 0.006); this.send.gain.setTargetAtTime(revSend(this.revV), t, 0.02); this.eSend.gain.setTargetAtTime(this.revV * this.revV * 0.5, t, 0.02); this.eFb.gain.setTargetAtTime(0.5, t, 0.3); }
+      this.showKill(); }
+    showKill() { if (!this.killEl) return; const rev = fxMode === "rev", on = rev ? this.revOut : this.lowKill; this.killEl.classList.toggle("on", on); this.killEl.setAttribute("aria-pressed", on);
+      this.killEl.querySelector("span").textContent = rev ? "REV OUT" : "LOW"; this.killEl.setAttribute("aria-label", rev ? `Reverb out on deck ${this.n}` : `Cut deck ${this.n}'s low end`); }
+    applyXf() { const [ga, gb] = xfGains(); this.xf.gain.setTargetAtTime(this.side === "L" ? ga : gb, ctx.currentTime, 0.008); }
+    /* --- loading --- */
+    loadFile(f) { resume(); $(".tname", this.tile).textContent = "Loading…"; $(".tname", this.tile).classList.remove("empty");
+      f.arrayBuffer().then((ab) => { let tags = { bpm: 0, key: null }; try { tags = readTags(ab); } catch (e) {} return ctx.decodeAudioData(ab).then((buf) => this.setBuffer(buf, f.name.replace(/\.[^.]+$/, ""), false, f.name + ":" + f.size, tags)); })
+        .catch(() => { $(".tname", this.tile).textContent = "Can't read that file"; }); }
+    setBuffer(buf, name, repeat, id, tags) {
+      if (this.playing) this.pause(); Object.assign(this, { buf, name, _pos: 0, cuePt: 0, repeat, looping: false, bpm: 0, key: null, transpose: 0, synced: false, pll: 0, id: id || "", src0: "" });
+      this.calcPeaks(); this.renderOv(); this.show();
+      const saved = store.get(id);
+      if (saved && saved.bpm && (saved.src === "user" || saved.v === 3)) { Object.assign(this, { bpm: saved.bpm, beat0: saved.beat0, key: saved.key, src0: saved.src }); this.cuePt = this._pos = saved.cue || 0; this.matchIncoming(); this.applyShift(); decks.forEach((d) => d.show()); return; }
+      setTimeout(() => { if (this.buf !== buf) return;
+        const t = analyzeTempo(buf, tags && tags.bpm); if (t) { this.bpm = t.bpm; this.beat0 = t.beat0; }
+        this.key = (tags && tags.key) || detectKey(buf); this.src0 = tags && (tags.bpm || tags.key) ? "tags" : "auto";
+        // start the cue on the first downbeat with sound, the way DJ apps do
+        if (this.bpm) { const bl = 60 / this.bpm, st = firstSound(buf); this.cuePt = this._pos = Math.max(0, this.beat0 + Math.ceil((st - 0.05 - this.beat0) / bl) * bl); }   // cue on the first beat with sound
+        this.save(); this.matchIncoming(); this.applyShift(); decks.forEach((d) => d.show()); }, 30);
+    }
+    matchIncoming() { const L = this.leader(); if (!this.bpm || !L || !L.playing || !id0(this)) return; let r = L.effBpm / this.bpm; while (r > 1.45) r /= 2; while (r < 0.69) r *= 2; this.tempo = r - 1; this.setRateNow(); }
+    save() { if (this.id && this.bpm) store.set(this.id, { bpm: this.bpm, beat0: this.beat0, key: this.key, src: this.src0, cue: this.cuePt, v: 3 }); }
+    calcPeaks() { const d = this.buf.getChannelData(0), sr = this.buf.sampleRate;
+      const N = 600, st = Math.max(1, Math.floor(d.length / N)); this.peaks = new Float32Array(N); for (let i = 0; i < N; i++) { let m = 0; for (let j = 0, s = i * st; j < st && s + j < d.length; j += 8) m = Math.max(m, Math.abs(d[s + j])); this.peaks[i] = m; }
+      const per = Math.floor(sr / 100), M = Math.ceil(d.length / per); this.hp = new Float32Array(M); let mx = 0.001;   // 100 per second for the scrolling waveform
+      for (let i = 0; i < M; i++) { let m = 0; for (let j = 0, s = i * per; j < per && s + j < d.length; j += 4) m = Math.max(m, Math.abs(d[s + j])); this.hp[i] = m; if (m > mx) mx = m; }
+      for (let i = 0; i < M; i++) this.hp[i] /= mx; let pm = 0.001; for (const v of this.peaks) pm = Math.max(pm, v); for (let i = 0; i < N; i++) this.peaks[i] /= pm; }
+    renderOv() { const dpr = window.devicePixelRatio || 1, w = Math.max(10, Math.round(this.ovc.clientWidth * dpr)), h = Math.round(18 * dpr); this.ovc.width = w; this.ovc.height = h;
+      const oc = this.ovOff || (this.ovOff = document.createElement("canvas")); oc.width = w; oc.height = h; const g = oc.getContext("2d"); g.clearRect(0, 0, w, h);
+      if (!this.peaks) return; g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(this.hue.slice(4, -1)).trim() || "#fff"; g.globalAlpha = 0.75;
+      for (let x = 0; x < w; x++) { const p = this.peaks[Math.min(this.peaks.length - 1, Math.floor(x / w * this.peaks.length))], a = Math.max(1, p * h * 0.48); g.fillRect(x, h / 2 - a, 1, a * 2); } }
+    /* --- position and playback --- */
+    get dur() { return this.buf ? this.buf.duration : 0; }
+    get pos() { if (!this.buf) return 0; if (!this.playing) return this._pos; let p = this.p0 + (ctx.currentTime - this.t0) * this.rate; const d = this.dur;
+      if (this.looping && p >= this.le) p = this.ls + ((p - this.ls) % (this.le - this.ls)); else if (this.repeat) p = ((p % d) + d) % d; return Math.min(p, d); }
+    commit() { this.p0 = this.pos; this.t0 = ctx.currentTime; }
+    get shiftLat() { if (!this.shifter) return 0; const r = Math.pow(2, this.transpose / 12) * (this.keylock ? 1 / ((1 + this.tempo) * (1 + this.bend)) : 1); return Math.abs(r - 1) < 1e-4 ? 0 : 800 / ctx.sampleRate; }
+    get audiblePos() { return this.pos - this.shiftLat * this.rate; }   // where the sound coming out is, after the key-shifter's small delay
+    setRateNow() { if (this.playing) this.commit(); this.rate = (1 + this.tempo) * (1 + this.bend) * (1 + this.pll); if (this.src) this.src.playbackRate.setValueAtTime(this.rate, ctx.currentTime); }
+    applyRate() { const r = (1 + this.tempo) * (1 + this.bend) * (1 + this.pll); if (this.playing) this.commit(); this.rate = r; if (this.src) this.src.playbackRate.setValueAtTime(r, ctx.currentTime); this.applyShift(); this.show();
+      decks.forEach((d) => { if (d !== this && d.synced && d.leader() === this) d.followTempo(); }); }
+    setBend(b) { this.bend = b; this.applyRate(); }
+    setSrcLoop() { if (!this.src) return; this.src.loop = this.looping || this.repeat; if (this.looping) { this.src.loopStart = this.ls; this.src.loopEnd = this.le; } else { this.src.loopStart = 0; this.src.loopEnd = 0; } }
+    play(at) { if (!this.buf || this.playing) return; const when = at || ctx.currentTime; if (this.synced) { const L = this.leader(); if (L && L.playing) this.alignPhase(L, when, true); }
+      this.started = ++startOrder; const s = ctx.createBufferSource(); s.buffer = this.buf; s.playbackRate.value = this.rate; s.connect(this.inNode); this.src = s; this.setSrcLoop();
+      s.start(when, this._pos); this.p0 = this._pos; this.t0 = when; this.playing = true;
+      s.onended = () => { if (this.src === s) { this.playing = false; this.src = null; this._pos = 0; this.show(); } }; decks.forEach((d) => d.show()); }
+    pause() { if (!this.playing) return; this._pos = this.pos; const s = this.src; this.src = null; this.playing = false; if (s) { s.onended = null; try { s.stop(); } catch (e) {} } decks.forEach((d) => d.show()); }
+    seek(t) { const was = this.playing; if (was) this.pause(); this._pos = clamp(t, 0, this.dur); if (was) this.play(); }
+    cueDown() { if (!this.buf) return; if (this.playing) { this.pause(); this._pos = this.cuePt; } else if (Math.abs(this._pos - this.cuePt) > 0.03) this.cuePt = this._pos; else { this.preview = true; this.play(); } this.show(); }
+    cueUp() { if (this.preview) { this.preview = false; this.pause(); this._pos = this.cuePt; } }
+    /* --- beat loops: N beats from the beat you're on --- */
+    get beatLen() { return this.bpm ? 60 / this.bpm : 0.5; }
+    toggleLoop() { if (!this.buf) return; if (this.playing) this.commit();
+      if (this.looping) this.looping = false; else { const bl = this.beatLen, p = this.pos, k = Math.floor((p - this.beat0) / bl); this.ls = Math.max(0, this.beat0 + k * bl); this.le = Math.min(this.dur, this.ls + this.loopN * bl); this.looping = this.le > this.ls + 0.01; }
+      this.setSrcLoop(); this.show(); }
+    setLoopN(dir) { const i = clamp(LOOPS.indexOf(this.loopN) + dir, 0, LOOPS.length - 1); this.loopN = LOOPS[i];
+      if (this.looping) { if (this.playing) this.commit(); this.le = Math.min(this.dur, this.ls + this.loopN * this.beatLen); if (this.playing && this.pos >= this.le) this.seek(this.ls); this.setSrcLoop(); } this.show(); }
+    /* --- sync and key --- */
+    get effBpm() { return this.bpm * (1 + this.tempo); }
+    get keyShift() { return this.transpose + (this.keylock ? 0 : 12 * Math.log2((1 + this.tempo) * (1 + this.bend))); }
+    get effKey() { return shiftKey(this.key, this.keyShift); }
+    applyShift() { if (this.shifter) this.shifter.parameters.get("ratio").setValueAtTime(clamp(Math.pow(2, this.transpose / 12) * (this.keylock ? 1 / ((1 + this.tempo) * (1 + this.bend)) : 1), 0.25, 4), ctx.currentTime); }
+    leader() { if (leadDeck && leadDeck.playing && leadDeck.bpm && !leadDeck.held) return leadDeck === this ? null : leadDeck;
+      const all = decks.filter((d) => d.buf && d.bpm), playing = all.filter((d) => d.playing && !d.held),
+        free = playing.filter((d) => !d.synced && d !== this).sort((x, y) => y.started - x.started), m = free[0] || playing.sort((x, y) => x.started - y.started)[0];
+      if (m) return m === this ? null : m;
+      return all.filter((d) => d !== this).sort((x, y) => y.started - x.started)[0] || null; }
+    setTempo(t) { this.tempo = clamp(t, -0.5, 1); this.applyRate(); }
+    setSync(on) { if (on && leadDeck === this) leadDeck = null; const L = this.leader(); if (on && !this.bpm) on = false; this.synced = on; if (on && L) { this.followTempo(); if (this.playing && L.playing) this.alignPhase(L); } this.show(); }
+    /* change tempo or key by hand while playing: this deck leads, synced decks follow, and decks set to match its key re-match */
+    takeLead() { if (this.playing) leadDeck = this; }
+    afterChange() { for (const d of decks) if (d !== this && d.leader() === this) { if (d.synced) d.followTempo(); if (d.autoKey) d.matchKey(); } decks.forEach((d) => d.show()); }   // with nothing to follow, a synced deck is the master
+    followTempo() { const L = this.leader(); if (!L || !this.bpm) return; let r = L.effBpm / this.bpm; while (r > 1.45) r /= 2; while (r < 0.69) r *= 2;
+      this.tempo = r - 1; this.setRateNow(); this.applyShift(); this.show(); }
+    beatsPerLeaderBeat(L) { let r = L.effBpm / this.effBpm; return r > 1.4 ? 0.5 : r < 0.71 ? 2 : 1; }   // half- and double-time partners
+    phaseErr(L, t) {   // how far this deck's beat is from the leader's, in this deck's beats (-0.5..0.5)
+      const lp = L.playing ? L.p0 + (t - L.t0) * L.rate - L.shiftLat * L.rate : L._pos, mine = this.playing ? this.p0 + (t - this.t0) * this.rate - this.shiftLat * this.rate : this._pos;
+      const m = this.beatsPerLeaderBeat(L), lph = ((((lp - L.beat0) / (60 / L.bpm)) * m) % 1 + 1) % 1;
+      let d = lph - this.beatPhase(mine); if (d > 0.5) d -= 1; if (d < -0.5) d += 1; return d; }
+    /* while synced, keep the beats locked: tiny speed trims (at most 0.4%) pull drift back in; a big slip jumps */
+    lock() { const L = this.leader(); if (!this.synced || !this.playing || !L || !L.playing || this.preview || this.looping || L.looping) { if (this.pll) { this.pll = 0; this.setRateNow(); } return; }
+      if (Math.abs(this.effBpm * this.beatsPerLeaderBeat(L) - L.effBpm) > 0.05 * L.effBpm) this.followTempo();
+      const err = this.phaseErr(L, ctx.currentTime), es = err * 60 / this.effBpm;
+      if (Math.abs(err) > 0.2) { this.pll = 0; this.setRateNow(); this.alignPhase(L); return; }
+      const want = Math.abs(es) < 0.002 ? 0 : clamp(es / 1.5, -0.004, 0.004);
+      if (Math.abs(want - this.pll) > 0.0002) { this.pll = want; this.setRateNow(); } }
+    beatPhase(p) { return (((p - this.beat0) / (60 / this.bpm)) % 1 + 1) % 1; }
+    alignPhase(L, at, bars) {   // bars: line up downbeats too (used when a deck starts or lands after a drag); otherwise just the nearest beat
+      const t = at || ctx.currentTime, mine = this.playing ? this.p0 + (t - this.t0) * this.rate : this._pos, bl = 60 / this.bpm;
+      let d = this.phaseErr(L, t);
+      if (bars && this.beatsPerLeaderBeat(L) === 1) { const lp = L.playing ? L.p0 + (t - L.t0) * L.rate - L.shiftLat * L.rate : L._pos, me = mine - this.shiftLat * this.rate + d * bl;
+        const lb = Math.round((lp - L.beat0) / (60 / L.bpm)), mb = Math.round((me - this.beat0) / bl); let k = (((lb - mb) % 4) + 4) % 4; if (k > 2) k -= 4; d += k; }
+      let np = mine + d * bl; while (np < 0) np += (bars ? 4 : 1) * bl;
+      if (this.playing) { this._pos = np; const s0 = this.src; this.src = null; this.playing = false; if (s0) { s0.onended = null; try { s0.stop(); } catch (e) {} } this.play(at); } else this._pos = np; }
+    matchKey() { const L = this.leader(); if (!this.key || !L || !L.key) return false; const target = L.effKey, base = this.keyShift - this.transpose;
+      for (const t of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]) if (compatible(shiftKey(this.key, base + t), target)) { this.transpose = t; this.autoKey = true; this.applyShift(); decks.forEach((d) => d.show()); return true; }
+      return false; }
+    /* --- what the screen shows --- */
+    show() { if (!this.tile) return; const t = this.tile;
+      $(".art", t).classList.toggle("loaded", !!this.buf);
+      const nm = $(".tname", t); if (this.buf) { nm.textContent = this.name; nm.classList.remove("empty"); } else { nm.textContent = "Tap to load"; nm.classList.add("empty"); }
+      const kc = $(".keychip", t), ek = this.effKey; kc.textContent = this.buf ? (ek ? keyName(ek) : "–") + " ▾" : "";
+      const L = this.leader(), cp = ek && L && L.playing && this.playing ? compatible(ek, L.effKey) : null; kc.classList.toggle("ok", cp === true); kc.classList.toggle("no", cp === false);
+      if (this.killEl) this.killEl.disabled = !this.buf;
+      if (this.ctrl) { $(".bpmv b", this.ctrl).textContent = this.bpm ? this.effBpm.toFixed(1) : this.buf ? "…" : "– –"; $(".sync", this.ctrl).classList.toggle("on", this.synced); $(".playb", this.ctrl).classList.toggle("on", this.playing); $(".cue", this.ctrl).classList.toggle("set", !!this.buf); }
+    }
+  }
+  for (let i = 0; i < 4; i++) decks.push(new Deck(i));
+  // build each deck's pieces in screen order (3 1 2 4)
+  for (const i of ORDER) decks[i].buildUI();
+
+  /* ---------- view: one button cycles EQ (knobs) -> FDR (waveforms over faders) -> WAVE (waveforms only); FX swaps filter and reverb ---------- */
+  const MODES = ["eq", "fdr", "wave"], pref = (k, v) => { try { if (v === undefined) return localStorage.getItem("qd:" + k); localStorage.setItem("qd:" + k, v); } catch (e) { return null; } };
+  let mode = MODES.includes(pref("mode")) ? pref("mode") : "fdr";
+  function layoutViews() { const mx = $("#mixer"); mx.classList.toggle("slider", mode === "fdr"); mx.hidden = mode === "wave"; $("#waves").hidden = mode === "eq"; $(".center").classList.toggle("split", mode === "fdr");
+    $("#modeb").textContent = { eq: "EQ", fdr: "FDR", wave: "WAVE" }[mode]; }
+  $("#modeb").addEventListener("pointerdown", (e) => { e.preventDefault(); mode = MODES[(MODES.indexOf(mode) + 1) % 3]; pref("mode", mode); layoutViews(); });
+  $("#fxb").addEventListener("pointerdown", (e) => { e.preventDefault(); fxMode = fxMode === "rev" ? "flt" : "rev"; $("#mixer").classList.toggle("rev", fxMode === "rev"); $("#fxb").classList.toggle("rev", fxMode === "rev"); $("#fxb").textContent = fxMode === "rev" ? "REV" : "FLT"; decks.forEach((d) => d.showKill()); });
+  layoutViews();
+
+  /* ---------- crossfader and master ---------- */
+  makeFader($("#xf"), { dir: "h", def: 0.5, aria: "Crossfader", onChange: (v) => { xfPos = v; decks.forEach((d) => d.applyXf()); } });
+  $("#curveb").onpointerdown = () => { xfCurve = xfCurve === "smooth" ? "sharp" : "smooth"; $("#curveb").textContent = xfCurve === "smooth" ? "SMTH" : "CUT"; decks.forEach((d) => d.applyXf()); };
+
+  /* ---------- the deck sheet: type a BPM, fix the reading, key lock, key match ---------- */
+  const sheetScrim = $("#sheetScrim"), sheet = $("#sheet");
+  let rep = 0; const stopRep = () => { clearTimeout(rep); clearInterval(rep); rep = 0; };   // − / + auto-repeat, outlives the sheet's redraws
+  addEventListener("pointerup", stopRep); addEventListener("pointercancel", stopRep);
+  function openSheet(d, focusBpm) {
+    sheet.style.setProperty("--hue", d.hue);
+    const ek = d.effKey, L = d.leader(), on = (c) => c ? "" : "disabled", pct = (d.tempo >= 0 ? "+" : "") + (d.tempo * 100).toFixed(1) + "%";
+    const fit = L && L.key && ek ? (compatible(ek, L.effKey) ? `fits deck ${L.n}` : `clashes with deck ${L.n}`) : "";
+    sheet.innerHTML = `<div class="shead"><h2>Deck ${d.n} · ${d.buf ? escapeHtml(d.name) : "empty"}</h2><button class="btn" data-x="close">Done</button></div>
+      <div class="sgroup"><span class="lab">Tempo</span>
+        <div class="srow"><div class="stepper"><button data-x="bd" aria-label="Slower" ${on(d.bpm)}>−</button><input id="bpmIn" type="text" inputmode="decimal" aria-label="BPM" value="${d.bpm ? d.effBpm.toFixed(1) : "– –"}" ${on(d.bpm)}><button data-x="bu" aria-label="Faster" ${on(d.bpm)}>+</button></div>
+          <button class="btn sm" data-x="reset" ${on(d.bpm && d.tempo)}>Reset</button></div>
+        <div class="srow sub">${d.bpm ? `track ${+d.bpm.toFixed(2)} · ${pct}${d.synced ? (leadDeck === d || !L ? " · leading sync" : ` · synced to deck ${L.n}`) : ""}` : d.buf ? "reading the tempo…" : "load a track first"}</div></div>
+      <div class="sgroup"><span class="lab">Key</span>
+        <div class="srow"><div class="stepper"><button data-x="kd" aria-label="Key down" ${on(shiftOK && d.buf)}>−</button><output>${ek ? keyName(ek) + " · " + camName(ek) : "–"}</output><button data-x="ku" aria-label="Key up" ${on(shiftOK && d.buf)}>+</button></div>
+          <button class="btn sm ${d.keylock ? "on" : ""}" data-x="lock" ${on(shiftOK)}>Key lock</button><button class="btn sm ${d.autoKey ? "on" : ""}" data-x="match" ${on(shiftOK && d.key && L && L.key)}>Match${L ? " " + L.n : ""}</button></div>
+        <div class="srow sub">${[d.transpose ? `shifted ${d.transpose > 0 ? "+" : ""}${d.transpose}` : "", fit].filter(Boolean).join(" · ") || "&nbsp;"}</div>
+        ${shiftOK ? "" : `<p class="note">Key lock and key shifting aren't available in this browser.</p>`}</div>
+      <div class="sgroup"><span class="lab">Fix the analysis</span>
+        <div class="srow"><button class="btn sm" data-x="half" ${on(d.bpm)}>½ BPM</button><button class="btn sm" data-x="dbl" ${on(d.bpm)}>×2 BPM</button><button class="btn sm" data-x="tap" ${on(d.buf)}>Tap${d.taps.length > 1 ? " " + d.taps.length : ""}</button>
+          <select id="keySel" class="btn sm" aria-label="Track key" ${on(d.buf)}>${d.key ? "" : `<option value="">Key –</option>`}${Array.from({ length: 24 }, (_, i) => { const k = { pc: i % 12, minor: i >= 12 }; return `<option value="${i}" ${d.key && d.key.pc === k.pc && d.key.minor === k.minor ? "selected" : ""}>Key ${keyName(k)} · ${camName(k)}</option>`; }).join("")}</select></div>
+        <div class="srow"><button class="btn sm" data-x="gl" ${on(d.bpm)} aria-label="Move grid earlier">◀ Grid</button><button class="btn sm" data-x="gr" ${on(d.bpm)} aria-label="Move grid later">Grid ▶</button><button class="btn sm" data-x="down" ${on(d.bpm)}>Bar 1 here</button></div>
+        <div class="srow sub">${d.bpm ? ({ tags: "from the file's tags", user: "set by you", auto: "analysed" }[d.src0] || "analysed") : "&nbsp;"}</div></div>`;
+    sheetScrim.hidden = false; if (focusBpm) { const i = $("#bpmIn"); if (i && d.bpm) i.select(); }
+    const playAt = (v) => { if (!(v > 20 && v < 400) || !d.bpm) return; if (d.synced) { if (d.playing) d.takeLead(); else d.synced = false; } d.setTempo(v / d.bpm - 1); d.afterChange(); };
+    const act = (x) => {
+      if (x === "close") { stopRep(); return closeSheet(); }
+      if (x === "bd" || x === "bu") playAt(Math.round(d.effBpm * 10 + (x === "bu" ? 1 : -1)) / 10);
+      if (x === "reset") playAt(d.bpm);
+      const setTrack = (bpm) => { if (!(bpm >= 40 && bpm <= 250)) return; const keep = d.bpm ? d.effBpm : 0; d.bpm = Math.round(bpm * 100) / 100; d.src0 = "user"; if (!d.synced && keep && d.playing) d.tempo = clamp(keep / d.bpm - 1, -0.5, 1); d.applyRate(); d.save(); };
+      if (x === "half" && d.bpm) setTrack(d.bpm / 2);
+      if (x === "dbl" && d.bpm) setTrack(d.bpm * 2);
+      if (x === "tap") { const now = performance.now(); if (d.taps.length && now - d.taps[d.taps.length - 1] > 2000) d.taps = []; d.taps.push(now); if (d.taps.length > 16) d.taps.shift();
+        if (d.taps.length >= 4) { const n = d.taps.length - 1, heard = 60000 * n / (d.taps[n] - d.taps[0]); setTrack(heard / ((1 + d.tempo) * (1 + d.bend))); d.beat0 = d.audiblePos; } }
+      if ((x === "gl" || x === "gr") && d.bpm) { d.beat0 += x === "gl" ? -0.01 : 0.01; d.src0 = "user"; d.save(); }
+      if (x === "down" && d.bpm) { d.beat0 = d.audiblePos; d.src0 = "user"; d.save(); }
+      if (x === "lock") { d.keylock = !d.keylock; d.applyShift(); d.takeLead(); d.afterChange(); }
+      if (x === "match") { if (d.autoKey) { d.autoKey = false; d.transpose = 0; d.applyShift(); } else d.matchKey(); }
+      if (x === "kd" || x === "ku") { d.transpose = clamp(d.transpose + (x === "ku" ? 1 : -1), -6, 6); d.autoKey = false; d.applyShift(); d.takeLead(); d.afterChange(); }
+      decks.forEach((q) => q.show()); openSheet(d); if (x === "tap") { const b2 = sheet.querySelector('[data-x="tap"]'); if (b2) b2.focus(); } };
+    // − and + repeat while held
+    sheet.onpointerdown = (e) => { const b = e.target.closest("[data-x]"); if (!b || b.disabled) return; const x = b.dataset.x; e.preventDefault(); act(x);
+      if (x === "bd" || x === "bu") { stopRep(); rep = setTimeout(() => { rep = setInterval(() => act(x), 90); }, 400); } };
+    sheet.onclick = null;
+    sheet.onchange = (e) => { if (e.target.id === "keySel" && e.target.value !== "") { const i = +e.target.value; d.key = { pc: i % 12, minor: i >= 12 }; d.src0 = "user"; d.applyShift(); d.save(); d.afterChange(); decks.forEach((q) => q.show()); openSheet(d); }
+      if (e.target.id === "bpmIn") { playAt(parseFloat(e.target.value.replace(",", "."))); openSheet(d); } };
+    sheet.onkeydown = (e) => { if (e.key === "Enter" && e.target.id === "bpmIn") { e.target.blur(); } };
+  }
+  function closeSheet() { sheetScrim.hidden = true; }
+  sheetScrim.addEventListener("click", (e) => { if (e.target === sheetScrim) closeSheet(); });
+  const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  /* ---------- the library: folders and files you add, searchable, load to any deck ---------- */
+  const lib = []; let libTarget = null;
+  const AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus|aiff?|webm|mp4)$/i;
+  function addFiles(list) { let n = 0; for (const f of list) { if (!(AUDIO.test(f.name) || (f.type || "").startsWith("audio/"))) continue; if (lib.some((t) => t.name === f.name && t.size === f.size)) continue;
+      const t = { f, name: f.name.replace(/\.[^.]+$/, ""), folder: (f.webkitRelativePath || "").split("/").slice(0, -1).join(" / "), size: f.size }; lib.push(t); fresh.push(t); n++; }
+    lib.sort((a, b) => (a.folder + a.name).localeCompare(b.folder + b.name)); renderLib(); $("#libNote").textContent = n ? `Added ${n} track${n === 1 ? "" : "s"}. Saving to this device…` : "No audio files found there.";
+    if (n) saveTracks(fresh.splice(0)); }
+  /* saved library: each track's audio is copied into this browser's storage (IndexedDB), so folders come back after a reload */
+  const fresh = []; let dbP = null;
+  const openDb = () => dbP || (dbP = new Promise((ok, no) => { try { const r = indexedDB.open("qd-lib", 1); r.onupgradeneeded = () => r.result.createObjectStore("tracks"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } }));
+  const tx = (mode, fn) => openDb().then((db) => new Promise((ok, no) => { const t = db.transaction("tracks", mode), st = t.objectStore("tracks"), out = fn(st); t.oncomplete = () => ok(out && out.result); t.onerror = t.onabort = () => no(t.error); }));
+  async function saveTracks(list) { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+    let ok = 0, fail = 0;
+    for (const t of list) { try { const blob = new Blob([await t.f.arrayBuffer()], { type: t.f.type || "audio/mpeg" }); await tx("readwrite", (st) => st.put({ name: t.f.name, folder: t.folder, size: t.size, type: blob.type, blob }, t.f.name + ":" + t.size)); ok++; } catch (e) { fail++; } }
+    $("#libNote").textContent = fail ? `Saved ${ok}, couldn't save ${fail} (this device may be out of space).` : `Saved ${ok} track${ok === 1 ? "" : "s"} on this device. They'll be here next time.`; }
+  function loadSaved() { tx("readonly", (st) => st.getAll()).then((rows) => { if (!rows || !rows.length) return;
+      for (const r of rows) { if (lib.some((t) => t.f.name === r.name && t.size === r.size)) continue; let f; try { f = new File([r.blob], r.name, { type: r.type }); } catch (e) { f = r.blob; f.name = r.name; }
+        lib.push({ f, name: r.name.replace(/\.[^.]+$/, ""), folder: r.folder || "", size: r.size }); }
+      lib.sort((a, b) => (a.folder + a.name).localeCompare(b.folder + b.name)); renderLib(); }).catch(() => {}); }
+  loadSaved();
+  function renderLib() {
+    const q = $("#libSearch").value.trim().toLowerCase(), rows = lib.filter((t) => !q || (t.name + " " + t.folder).toLowerCase().includes(q)), el = $("#libList");
+    if (!lib.length) { el.innerHTML = `<div class="empty">No tracks yet. Add a folder of music, or pick some files.</div>`; return; }
+    el.innerHTML = rows.map((t, i) => `<div class="track"><div class="nm"><b>${escapeHtml(t.name)}</b><small>${escapeHtml(t.folder || "")}${t.folder ? " · " : ""}${(t.size / 1048576).toFixed(1)} MB</small></div><div class="to">${(libTarget ? [libTarget.i] : ORDER).map((d) => `<button data-t="${lib.indexOf(t)}" data-d="${d}" style="--hue:${HUES[d]}" aria-label="Load on deck ${d + 1}">${d + 1}</button>`).join("")}</div></div>`).join("") || `<div class="empty">Nothing matches "${escapeHtml(q)}".</div>`;
+  }
+  function openLibrary(d) { libTarget = d; $("#lib").style.setProperty("--hue", d ? d.hue : "var(--line)"); $("#lib h2").textContent = d ? `Load on deck ${d.n}` : "Library"; renderLib(); $("#libScrim").hidden = false; }
+  $("#libList").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (!b) return; decks[+b.dataset.d].loadFile(lib[+b.dataset.t].f); $("#libScrim").hidden = true; });
+  $("#libClose").onclick = () => { $("#libScrim").hidden = true; }; $("#libScrim").addEventListener("click", (e) => { if (e.target.id === "libScrim") $("#libScrim").hidden = true; });
+  $("#libSearch").addEventListener("input", renderLib);
+  $("#libClear").onclick = () => { if (!lib.length || !confirm("Remove all tracks from the library on this device?")) return; lib.length = 0; tx("readwrite", (st) => st.clear()).catch(() => {}); renderLib(); $("#libNote").textContent = "Library cleared."; };
+  $("#addFolder").onclick = () => $("#folderIn").click(); $("#addFiles").onclick = () => $("#filesIn").click();
+  $("#folderIn").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; }; $("#filesIn").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
+  if (!("webkitdirectory" in document.createElement("input"))) $("#addFolder").hidden = true;   // some phones can only pick files
+  // dropping files or a folder anywhere adds them to the library
+  addEventListener("dragover", (e) => e.preventDefault()); addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files.length) { addFiles(e.dataTransfer.files); openLibrary(null); } });
+
+  /* ---------- pitch shifter, demos ---------- */
+  loadShifter().then((ok) => { shiftOK = ok; if (ok) for (const d of decks) { try { d.shifter = new AudioWorkletNode(ctx, "pitch-shift", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }); d.shifter.connect(d.trim); d.inNode = d.shifter; if (d.src) { d.src.disconnect(); d.src.connect(d.shifter); } } catch (e) { shiftOK = false; } } });
+  decks[0].setBuffer(makeDemo("kick"), "Demo kick loop", true); decks[1].setBuffer(makeDemo("bass"), "Demo bass loop", true);
+
+  /* ---------- drawing ---------- */
+  const tb = new Uint8Array(256), hueOf = {};
+  const hueCol = (d) => hueOf[d.i] || (hueOf[d.i] = getComputedStyle(document.documentElement).getPropertyValue(d.hue.slice(4, -1)).trim() || "#fff");
+  function meter(an) { an.getByteTimeDomainData(tb); let m = 0; for (let i = 0; i < tb.length; i++) m = Math.max(m, Math.abs(tb[i] - 128)); return m / 128; }
+  function drawWave(d) {
+    const c = d.wc, dpr = window.devicePixelRatio || 1, w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr); if (!w || !h) return; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext("2d"); g.fillStyle = "#08090b"; g.fillRect(0, 0, w, h); if (!d.buf || !d.hp) return;
+    const pps = h / 8 / d.rate, ph = Math.round(h * 0.45), pos = d.audiblePos, col = hueCol(d), lw = Math.max(1, Math.round(dpr));
+    g.fillStyle = col; g.globalAlpha = 0.85;
+    for (let y = 0; y < h; y += 2) { const t = pos + (y - ph) / pps; if (t < 0 || t >= d.dur) continue; const a = d.hp[Math.floor(t * 100)] || 0, half = Math.max(1, a * w * 0.42); g.fillRect(w / 2 - half, y, half * 2, 2); }
+    g.globalAlpha = 1;
+    if (d.bpm) { const bl = 60 / d.bpm, t0 = pos - ph / pps, k0 = Math.ceil((t0 - d.beat0) / bl), k1 = Math.floor((pos + (h - ph) / pps - d.beat0) / bl); g.font = `${Math.round(12 * dpr)}px IBM Plex Mono, monospace`;
+      for (let k = k0; k <= k1; k++) { const y = Math.round(ph + (d.beat0 + k * bl - pos) * pps), bar = k % 4 === 0; g.fillStyle = bar ? "#e8c53a" : "rgba(255,255,255,.22)"; g.fillRect(0, y, w, lw); if (bar && k >= 0) { g.fillStyle = "#b9b8c0"; g.fillText(String(k / 4 + 1), 4 * dpr, y + 14 * dpr); } } }
+    if (d.looping) { const y0 = ph + (d.ls - pos) * pps, y1 = ph + (d.le - pos) * pps; g.fillStyle = "rgba(63,212,106,.12)"; g.fillRect(0, y0, w, y1 - y0); }
+    g.fillStyle = "#ff3b3b"; g.fillRect(0, ph - lw, w, lw * 2);
+  }
+  let lastLock = 0;
+  function frame(now) {
+    if (now - lastLock > 100) { lastLock = now; decks.forEach((d) => d.lock()); }
+    for (const d of decks) {
+      if (d.bpm) { const dt = 30 / d.effBpm; if (Math.abs(d.eDel.delayTime.value - dt) > 0.001) d.eDel.delayTime.setTargetAtTime(dt, ctx.currentTime, 0.05); }
+      if (d.buf) { $(".trem", d.tile).textContent = "-" + fmtT(d.dur - d.pos);
+        const c = d.ovc, g = c.getContext("2d"), w = c.width, h = c.height; g.clearRect(0, 0, w, h); if (d.ovOff) g.drawImage(d.ovOff, 0, 0); const x = Math.round(d.pos / d.dur * w); g.fillStyle = "#ff3b3b"; g.fillRect(x, 0, Math.max(2, Math.round(w / 120)), h); }
+      else $(".trem", d.tile).textContent = "";
+      const lv = meter(d.an); d.level = Math.max(lv, d.level - 0.035); d.meterEl.style.height = Math.min(100, d.level * 115) + "%";
+      if (!$("#waves").hidden) drawWave(d);
+    }
+    requestAnimationFrame(frame);
+  }
+  new ResizeObserver(() => decks.forEach((d) => d.renderOv())).observe($("#tiles"));
+  if (document.fonts) document.fonts.ready.then(() => decks.forEach((d) => d.renderOv()));
+  requestAnimationFrame(frame);
+  addEventListener("pointerdown", resume, { once: true, capture: true });
+})();
+</script>
+
+
+</body></html>
