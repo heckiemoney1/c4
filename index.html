@@ -523,8 +523,8 @@
       for (const [el, s] of [[np, 0.04], [nm, -0.04]]) { el.addEventListener("pointerdown", (e) => { resume(); this.setBend(s); el.setPointerCapture(e.pointerId); e.preventDefault(); }); const up = () => this.setBend(0); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); }
       // touch the waveform to hold it, drag to the bar you want, let go to carry on; with sync on it lands on the leader's beat
       let dy = null, moved = 0, was = false;
-      this.wc.addEventListener("pointerdown", (e) => { if (!this.buf) return; resume(); this._scr = null; dy = e.clientY; moved = 0; was = this.playing; this.held = true; if (was) this.pause(); this.wc.setPointerCapture(e.pointerId); e.preventDefault(); });
-      this.wc.addEventListener("pointermove", (e) => { if (dy === null) return; const pps = this.wc.clientHeight / 8 / this.rate, d = e.clientY - dy; dy = e.clientY; moved += Math.abs(d); const np = clamp(this._pos - d / pps, 0, this.dur); this.scrub(np); this._pos = np; });
+      this.wc.addEventListener("pointerdown", (e) => { if (!this.buf) return; resume(); dy = e.clientY; moved = 0; was = this.playing; this.held = true; if (was) this.pause(); this.wc.setPointerCapture(e.pointerId); e.preventDefault(); });
+      this.wc.addEventListener("pointermove", (e) => { if (dy === null) return; const pps = this.wc.clientHeight / 8 / this.rate, d = e.clientY - dy; dy = e.clientY; moved += Math.abs(d); this._pos = clamp(this._pos - d / pps, 0, this.dur); });
       const endDrag = () => { if (dy === null) return; dy = null; this.held = false;
         if (this.bpm && moved > 4 && !this.synced) { const bl = 60 / this.bpm; this._pos = Math.max(0, this.beat0 + Math.round((this._pos - this.beat0) / bl) * bl); }   // land on a beat
         if (was) this.play(); else if (this.synced) { const L = this.leader(); if (L && L.playing) this.alignPhase(L, 0, true); } };
@@ -600,13 +600,6 @@
     /* a jump while playing lands at the same spot in the bar it left, so the beat (and any sync) carries straight on */
     snapSeek(t) { if (!this.bpm || !this.playing) return t; const bar = 4 * 60 / this.bpm, ph = (((this.pos - this.beat0) % bar) + bar) % bar;
       let n = Math.round((t - this.beat0 - ph) / bar), np = this.beat0 + ph + n * bar; if (np < 0) np += bar; if (np > this.dur) np -= bar; return clamp(np, 0, this.dur); }
-    /* jog: while you drag, short grains of audio follow your finger (forwards or backwards), so it feels like moving a record */
-    scrub(np) { const now = ctx.currentTime, last = this._scr || (this._scr = { t: now, p: np, at: 0 }); const dt = Math.max(0.008, now - last.t), v = (np - last.p) / dt;
-      if (now - last.at >= 0.028 && Math.abs(np - last.p) > 0.002) { const rate = clamp(Math.abs(v), 0.35, 3), len = 0.07, g = ctx.createGain(), s = ctx.createBufferSource();
-        s.buffer = this.buf; s.playbackRate.value = rate; s.connect(g); g.connect(this.trim);
-        g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.9, now + 0.008); g.gain.setValueAtTime(0.9, now + len - 0.02); g.gain.linearRampToValueAtTime(0, now + len);
-        s.start(now, clamp(v < 0 ? np - len * rate : np, 0, this.dur - 0.01), len * rate); s.stop(now + len + 0.01); last.at = now; last.t = now; last.p = np; }
-      if (now - last.t > 0.15) { last.t = now; last.p = np; } }
     seek(t) { const was = this.playing; if (was) this.pause(); this._pos = clamp(t, 0, this.dur); if (was) this.play(); }
     cueDown() { if (!this.buf) return; if (this.playing) { this.pause(); this._pos = this.cuePt; } else if (Math.abs(this._pos - this.cuePt) > 0.03) this.cuePt = this._pos; else { this.preview = true; this.play(); } this.show(); }
     cueUp() { if (this.preview) { this.preview = false; this.pause(); this._pos = this.cuePt; } }
