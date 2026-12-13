@@ -217,7 +217,7 @@
   const NOTE_SVG = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 17.5V5.2l11-2.2v12.3a3 3 0 1 1-2-2.8V7.1l-7 1.4v9a3 3 0 1 1-2-2.8z"/></svg>`;
 
   /* ---------- master: gain -> limiter -> meter -> out ---------- */
-  const master = ctx.createGain(); master.gain.value = 0.64;
+  const master = ctx.createGain(); master.gain.value = 0.85;   // tracks arrive level-matched, so there's room for a bit more
   const limiter = ctx.createDynamicsCompressor(); limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.1;
   master.connect(limiter); limiter.connect(ctx.destination);
   /* reverb: bass and fizz are filtered out before it (keeps the mix clean), then a hall built from
@@ -484,7 +484,7 @@
     constructor(i) {
       this.i = i; this.n = i + 1; this.hue = HUES[i]; this.side = i % 2 === 0 ? "L" : "R";   // decks 1 and 3 on the left of the crossfader, 2 and 4 on the right
       Object.assign(this, { buf: null, name: "", playing: false, src: null, _pos: 0, cuePt: 0, p0: 0, t0: 0, bend: 0, tempo: 0, rate: 1, repeat: false, preview: false, peaks: null, hp: null, level: 0,
-        bpm: 0, beat0: 0, key: null, transpose: 0, keylock: false, synced: false, started: 0, shifter: null, loopN: 8, looping: false, ls: 0, le: 0, pll: 0, id: "", src0: "", taps: [], lowKill: false, lowV: 0.5, autoKey: false, revV: 0, revOut: false });
+        bpm: 0, beat0: 0, key: null, transpose: 0, keylock: false, synced: false, started: 0, shifter: null, loopN: 8, looping: false, ls: 0, le: 0, pll: 0, id: "", src0: "", taps: [], lowKill: false, lowV: 0.5, gainV: 0.5, autoG: 1, autoKey: false, revV: 0, revOut: false });
       this.trim = ctx.createGain(); this.lo = ctx.createBiquadFilter(); this.lo.type = "lowshelf"; this.lo.frequency.value = 110;
       this.mid = ctx.createBiquadFilter(); this.mid.type = "peaking"; this.mid.frequency.value = 1000; this.mid.Q.value = 0.8;
       this.hi = ctx.createBiquadFilter(); this.hi.type = "highshelf"; this.hi.frequency.value = 4500;
@@ -518,7 +518,7 @@
       const kt = $(".kcol", m), ch = `deck ${n}`, blue = "#4aa3ff";
       makeKnob(kt, { cls: "rk", label: "Reverb", aria: "Reverb " + ch, def: 0, hue: "#b58cff", onChange: (v) => { this.revV = v; if (!this.revOut) { this.send.gain.setTargetAtTime(revSend(v), ctx.currentTime, 0.02); this.eSend.gain.setTargetAtTime(v * v * 0.5, ctx.currentTime, 0.02); } } });
       makeKnob(kt, { cls: "fk", label: "Filter", aria: "Filter " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { const x = (v - 0.5) * 2, tt = ctx.currentTime; this.lp.frequency.setTargetAtTime(x < -0.04 ? 22000 * Math.pow(160 / 22000, -x) : 22000, tt, 0.015); this.hp.frequency.setTargetAtTime(x > 0.04 ? 30 * Math.pow(9000 / 30, x) : 10, tt, 0.015); } });
-      makeKnob(kt, { size: "small", cls: "eqk", label: "Gain", aria: "Gain " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => this.trim.gain.setTargetAtTime(dbToGain((v - 0.5) * 24), ctx.currentTime, 0.01) });
+      makeKnob(kt, { size: "small", cls: "eqk", label: "Gain", aria: "Gain " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { this.gainV = v; this.setTrim(); } });
       for (const [lab, node] of [["High", this.hi], ["Mid", this.mid], ["Low", this.lo]]) makeKnob(kt, { cls: lab === "Low" ? "" : "eqk", label: lab, aria: lab + " " + ch, def: 0.5, bipolar: true, hue: blue, onChange: (v) => { if (lab === "Low") { this.lowV = v; if (this.lowKill) return; } node.gain.setTargetAtTime(eqDb(v), ctx.currentTime, 0.01); } });
       makeFader($(".fh", m), { dir: "v", def: 0.85, aria: "Volume " + ch, onChange: (v) => this.chan.gain.setTargetAtTime(taper(v), ctx.currentTime, 0.01) });
       // waveform column
@@ -578,9 +578,15 @@
     save() { if (this.id && this.bpm) store.set(this.id, { bpm: this.bpm, beat0: this.beat0, key: this.key, src: this.src0, cue: this.cuePt, v: 3 }); }
     calcPeaks() { const d = this.buf.getChannelData(0), sr = this.buf.sampleRate;
       const N = 600, st = Math.max(1, Math.floor(d.length / N)); this.peaks = new Float32Array(N); for (let i = 0; i < N; i++) { let m = 0; for (let j = 0, s = i * st; j < st && s + j < d.length; j += 8) m = Math.max(m, Math.abs(d[s + j])); this.peaks[i] = m; }
-      const per = Math.floor(sr / 100), M = Math.ceil(d.length / per); this.hp = new Float32Array(M); let mx = 0.001;   // 100 per second for the scrolling waveform
-      for (let i = 0; i < M; i++) { let m = 0; for (let j = 0, s = i * per; j < per && s + j < d.length; j += 4) m = Math.max(m, Math.abs(d[s + j])); this.hp[i] = m; if (m > mx) mx = m; }
-      for (let i = 0; i < M; i++) this.hp[i] /= mx; let pm = 0.001; for (const v of this.peaks) pm = Math.max(pm, v); for (let i = 0; i < N; i++) this.peaks[i] /= pm; }
+      const per = Math.floor(sr / 100), M = Math.ceil(d.length / per); this.wpk = new Float32Array(M); let mx = 0.001;   // 100 per second for the scrolling waveform
+      for (let i = 0; i < M; i++) { let m = 0; for (let j = 0, s = i * per; j < per && s + j < d.length; j += 4) m = Math.max(m, Math.abs(d[s + j])); this.wpk[i] = m; if (m > mx) mx = m; }
+      for (let i = 0; i < M; i++) this.wpk[i] /= mx; let pm = 0.001; for (const v of this.peaks) pm = Math.max(pm, v); for (let i = 0; i < N; i++) this.peaks[i] /= pm;
+      /* auto gain: loudness of the loud sections (90th percentile of 0.4 s windows, both channels), brought to -17 dBFS so maxed faders sit below the red */
+      const chs = [...Array(this.buf.numberOfChannels).keys()].slice(0, 2).map((c) => this.buf.getChannelData(c)), win = Math.floor(sr * 0.4), lv = [];
+      for (let s0 = 0; s0 + win <= d.length; s0 += win) { let e = 0; for (const ch of chs) for (let j = s0; j < s0 + win; j += 4) e += ch[j] * ch[j]; lv.push(e / (win / 4) / chs.length); }
+      lv.sort((a, b) => a - b); const loud = lv.length ? 10 * Math.log10(lv[Math.floor(lv.length * 0.9)] + 1e-12) : -17;
+      this.autoG = dbToGain(clamp(-17 - loud, -14, 9)); this.setTrim(); }
+    setTrim() { this.trim.gain.setTargetAtTime((this.autoG || 1) * dbToGain((this.gainV - 0.5) * 24), ctx.currentTime, 0.01); }
     renderOv() { const dpr = window.devicePixelRatio || 1, w = Math.max(10, Math.round(this.ovc.clientWidth * dpr)), h = Math.round(18 * dpr); this.ovc.width = w; this.ovc.height = h;
       const oc = this.ovOff || (this.ovOff = document.createElement("canvas")); oc.width = w; oc.height = h; const g = oc.getContext("2d"); g.clearRect(0, 0, w, h);
       if (!this.peaks) return; g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(this.hue.slice(4, -1)).trim() || "#fff"; g.globalAlpha = 0.75;
@@ -784,7 +790,7 @@
     const g = c.getContext("2d"); g.fillStyle = "#08090b"; g.fillRect(0, 0, w, h); if (!d.buf || !d.hp) return;
     const pps = h / 8 / d.rate, ph = Math.round(h * 0.45), pos = d.audiblePos, col = hueCol(d), lw = Math.max(1, Math.round(dpr));
     g.fillStyle = col; g.globalAlpha = 0.85;
-    for (let y = 0; y < h; y += 2) { const t = pos + (y - ph) / pps; if (t < 0 || t >= d.dur) continue; const a = d.hp[Math.floor(t * 100)] || 0, half = Math.max(1, a * w * 0.42); g.fillRect(w / 2 - half, y, half * 2, 2); }
+    for (let y = 0; y < h; y += 2) { const t = pos + (y - ph) / pps; if (t < 0 || t >= d.dur) continue; const a = d.wpk[Math.floor(t * 100)] || 0, half = Math.max(1, a * w * 0.42); g.fillRect(w / 2 - half, y, half * 2, 2); }
     g.globalAlpha = 1;
     if (d.bpm) { const bl = 60 / d.bpm, t0 = pos - ph / pps, k0 = Math.ceil((t0 - d.beat0) / bl), k1 = Math.floor((pos + (h - ph) / pps - d.beat0) / bl); g.font = `${Math.round(12 * dpr)}px IBM Plex Mono, monospace`;
       for (let k = k0; k <= k1; k++) { const y = Math.round(ph + (d.beat0 + k * bl - pos) * pps), bar = k % 4 === 0; g.fillStyle = bar ? "#e8c53a" : "rgba(255,255,255,.22)"; g.fillRect(0, y, w, lw); if (bar && k >= 0) { g.fillStyle = "#b9b8c0"; g.fillText(String(k / 4 + 1), 4 * dpr, y + 14 * dpr); } } }
@@ -799,7 +805,7 @@
       if (d.buf) { $(".trem", d.tile).textContent = "-" + fmtT(d.dur - d.pos);
         const c = d.ovc, g = c.getContext("2d"), w = c.width, h = c.height; g.clearRect(0, 0, w, h); if (d.ovOff) g.drawImage(d.ovOff, 0, 0); const x = Math.round(d.pos / d.dur * w); g.fillStyle = "#ff3b3b"; g.fillRect(x, 0, Math.max(2, Math.round(w / 120)), h); }
       else $(".trem", d.tile).textContent = "";
-      const lv = meter(d.an); d.level = Math.max(lv, d.level - 0.035); d.meterEl.style.height = Math.min(100, d.level * 115) + "%";
+      const lv = meter(d.an); d.level = Math.max(lv, d.level - 0.035); d.meterEl.style.height = clamp((20 * Math.log10(d.level + 1e-6) + 36) / 36 * 100, 0, 100) + "%";
       if (!$("#waves").hidden) drawWave(d);
     }
     requestAnimationFrame(frame);
