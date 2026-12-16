@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>C4</title>
-<meta name="c4-build" content="1797223339">
+<meta name="c4-build" content="1797384541">
 <script>/* Home Screen apps keep old copies: check for a newer build and reload into it */
 (function(){var mine=document.querySelector('meta[name="c4-build"]').content;fetch(location.pathname+"?check="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){var m=t.match(/name="c4-build" content="(\d+)"/);if(m&&m[1]!==mine)location.replace(location.pathname+"?v="+m[1]);}).catch(function(){});})();</script>
 <link rel="icon" type="image/png" href="favicon.png?v=3">
@@ -467,16 +467,27 @@
 
   /* ---------- the pitch shifter (key lock and key shifts) ---------- */
   const SHIFTER = `class PS extends AudioWorkletProcessor {
+    /* two overlapping grains read a delay line at the new speed; each new grain starts where its waveform lines up with the
+       one already playing (WSOLA), so a kick stays one hit instead of two, and the average delay is fixed at D samples */
     static get parameterDescriptors() { return [{ name: "ratio", defaultValue: 1, minValue: 0.25, maxValue: 4, automationRate: "k-rate" }]; }
-    constructor() { super(); this.N = 16384; this.b = [new Float32Array(16384), new Float32Array(16384)]; this.w = 0; this.p = 0; this.W = 1600; }
+    constructor() { super(); this.N = 16384; this.b = [new Float32Array(16384), new Float32Array(16384)]; this.w = 0; this.G = 1024; this.D = 1024; this.S = 256; this.L = 128;
+      this.t = [{ d: this.D, ph: 0 }, { d: this.D, ph: 0.5 }]; }
     rd(b, x) { const N = this.N; let i = Math.floor(x); const f = x - i; i = ((i % N) + N) % N; return b[i] * (1 - f) + b[(i + 1) % N] * f; }
-    process(ins, outs, params) { const inp = ins[0], out = outs[0], r = params.ratio[0], W = this.W; if (!inp || !inp.length) { for (const o of out) o.fill(0); return true; }
-      const len = out[0].length, by = Math.abs(r - 1) < 1e-4;
+    m(i) { const N = this.N; i = ((i % N) + N) % N; return this.b[0][i] + this.b[1][i]; }
+    pick(o, r) { const G = this.G, L = this.L, S = this.S, base = this.D + G * (r - 1) / 2; let best = base, bv = -1e9;
+      const s0 = this.w - o.d;   // where the playing grain reads now
+      for (let dl = -S; dl <= S; dl += 2) { const d = base + dl; if (d < L + 4 || d > this.N - G * 4) continue; const s1 = Math.round(this.w - d); let c = 0, e = 1e-9;
+        for (let k = 0; k < L; k += 2) { const x = this.m(s1 + k), y = this.m(Math.round(s0 + k * r)); c += x * y; e += x * x; }
+        const v = c / Math.sqrt(e) * (1 - 0.35 * Math.abs(dl) / S); if (v > bv) { bv = v; best = d; } }
+      return best; }
+    process(ins, outs, params) { const inp = ins[0], out = outs[0], r = params.ratio[0]; if (!inp || !inp.length) { for (const o of out) o.fill(0); return true; }
+      const len = out[0].length, by = Math.abs(r - 1) < 1e-4, G = this.G, [A, B] = this.t;
       for (let i = 0; i < len; i++) { for (let c = 0; c < 2; c++) this.b[c][this.w] = (inp[c] || inp[0])[i];
         if (by) { for (let c = 0; c < out.length; c++) out[c][i] = (inp[c] || inp[0])[i]; }
-        else { const p1 = this.p, p2 = (p1 + 0.5) % 1, g1 = Math.sin(Math.PI * p1) ** 2, g2 = Math.sin(Math.PI * p2) ** 2;
-          for (let c = 0; c < out.length; c++) { const b = this.b[c < 2 ? c : 0]; out[c][i] = this.rd(b, this.w - p1 * W - 2) * g1 + this.rd(b, this.w - p2 * W - 2) * g2; }
-          this.p += (1 - r) / W; this.p -= Math.floor(this.p); }
+        else { const gA = Math.sin(Math.PI * A.ph) ** 2, gB = Math.sin(Math.PI * B.ph) ** 2;
+          for (let c = 0; c < out.length; c++) { const b = this.b[c < 2 ? c : 0]; out[c][i] = this.rd(b, this.w - A.d) * gA + this.rd(b, this.w - B.d) * gB; }
+          A.d += 1 - r; A.ph += 1 / G; if (A.ph >= 1) { A.ph -= 1; A.d = this.pick(B, r); }
+          B.d += 1 - r; B.ph += 1 / G; if (B.ph >= 1) { B.ph -= 1; B.d = this.pick(A, r); } }
         this.w = (this.w + 1) % this.N; }
       return true; } }
   registerProcessor("pitch-shift", PS);`;
@@ -609,7 +620,7 @@
     get pos() { if (!this.buf) return 0; if (!this.playing) return this._pos; let p = this.p0 + (ctx.currentTime - this.t0) * this.rate; const d = this.dur;
       if (this.looping && p >= this.le) p = this.ls + ((p - this.ls) % (this.le - this.ls)); else if (this.repeat) p = ((p % d) + d) % d; return Math.min(p, d); }
     commit() { this.p0 = this.pos; this.t0 = ctx.currentTime; }
-    get shiftLat() { if (!this.shifter) return 0; const r = Math.pow(2, this.transpose / 12) * (this.keylock ? 1 / ((1 + this.tempo) * (1 + this.bend)) : 1); return Math.abs(r - 1) < 1e-4 ? 0 : 800 / ctx.sampleRate; }
+    get shiftLat() { if (!this.shifter) return 0; const r = Math.pow(2, this.transpose / 12) * (this.keylock ? 1 / ((1 + this.tempo) * (1 + this.bend)) : 1); return Math.abs(r - 1) < 1e-4 ? 0 : 1024 / ctx.sampleRate; }
     get audiblePos() { return this.pos - this.shiftLat * this.rate; }   // where the sound coming out is, after the key-shifter's small delay
     setRateNow() { if (this.playing) this.commit(); this.rate = (1 + this.tempo) * (1 + this.bend) * (1 + this.pll); if (this.src) this.src.playbackRate.setValueAtTime(this.rate, ctx.currentTime); }
     applyRate() { const r = (1 + this.tempo) * (1 + this.bend) * (1 + this.pll); if (this.playing) this.commit(); this.rate = r; if (this.src) this.src.playbackRate.setValueAtTime(r, ctx.currentTime); this.applyShift(); this.show();
@@ -653,7 +664,7 @@
       this.tempo = r - 1; this.setRateNow(); this.applyShift(); this.show(); }
     beatsPerLeaderBeat(L) { let r = L.effBpm / this.effBpm; return r > 1.4 ? 0.5 : r < 0.71 ? 2 : 1; }   // half- and double-time partners
     phaseErr(L, t) {   // how far this deck's beat is from the leader's, in this deck's beats (-0.5..0.5)
-      const lp = L.playing ? L.p0 + (t - L.t0) * L.rate - L.shiftLat * L.rate : L._pos, mine = this.playing ? this.p0 + (t - this.t0) * this.rate - this.shiftLat * this.rate : this._pos;
+      const lp = L.playing ? L.p0 + (t - L.t0) * L.rate - L.shiftLat * L.rate : L._pos, mine = (this.playing ? this.p0 + (t - this.t0) * this.rate : this._pos) - this.shiftLat * this.rate;   // a deck about to start will also come out late by the shifter's delay
       const m = this.beatsPerLeaderBeat(L), lph = ((((lp - L.beat0) / (60 / L.bpm)) * m) % 1 + 1) % 1;
       let d = lph - this.beatPhase(mine); if (d > 0.5) d -= 1; if (d < -0.5) d += 1; return d; }
     /* while synced, keep the beats locked: tiny speed trims (at most 0.4%) pull drift back in; a big slip jumps */
